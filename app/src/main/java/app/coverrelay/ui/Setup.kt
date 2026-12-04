@@ -77,7 +77,7 @@ fun Folders(s: UiState, vm: RelayViewModel) {
                 Label(if (root == null) "Choose" else "Change", color = Muted, bold = true)
             }
         }
-        Warning("This beta is still being tested and could have bugs. Back up your artwork first, and start with one game.")
+        Warning("This early beta is still being tested and could have bugs. Back up your artwork first, and start with one game.")
     }
 }
 

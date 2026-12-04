@@ -40,8 +40,6 @@ val Ground = Color(0xFF12171A)
 val Panel = Color(0xFF1C2327)
 val Raised = Color(0xFF2A3338)
 val Ink = Color(0xFFF1F3EE)
-/** The logo's red, used until there's a destination to take a colour from. */
-val Brand = Color(0xFFE5432D)
 val Muted = Color(0xFFA3AFB3)
 val Caution = Color(0xFFFFD166)
 val Soft = RoundedCornerShape(10.dp)
@@ -56,7 +54,7 @@ val FrontEnd.color: Color
 
 @Composable
 fun RelayTheme(s: UiState, content: @Composable () -> Unit) {
-    MaterialTheme(darkColorScheme(primary = if (s.access && s.ready) s.to.color else Brand, onPrimary = Ground, background = Ground, surface = Panel, onSurface = Ink)) {
+    MaterialTheme(darkColorScheme(primary = s.to.color, onPrimary = Ground, background = Ground, surface = Panel, onSurface = Ink)) {
         CompositionLocalProvider(LocalReads provides s.reads) { Surface(Modifier.fillMaxSize(), color = Ground, contentColor = Ink, content = content) }
     }
 }

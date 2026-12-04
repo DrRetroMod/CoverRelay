@@ -12,7 +12,7 @@ Copies your game artwork between **iiSU**, **Cocoon** and **ES-DE** on Android h
 </p>
 
 > [!WARNING]
-> **This is a beta, and it's still being tested.** It's working on the developer's own handheld, but there could be bugs. Back up your artwork first to be safe, and start with one game.
+> **This is an early beta, and it's still being tested.** It's working on the developer's own handheld, but there could be bugs. Back up your artwork first to be safe, and start with one game.
 
 ## What it does
 
