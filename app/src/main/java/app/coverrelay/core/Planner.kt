@@ -75,8 +75,9 @@ object Planner {
                 val source = game.file(kind) ?: return@mapNotNull null
                 val current = existing?.art?.get(kind).orEmpty()
                 val keepAs = layout.keepAs(kind, current, existing?.series?.get(kind).orEmpty())
-                // Front ends remember the exact filename, so new art takes the name of the art it replaces.
-                CopyItem(kind, source, current.firstOrNull() ?: layout.target(to.root, at, kind, source.copyExtension()), current, keepAs)
+                // Most front ends remember the exact filename, so new art takes the name of the art it replaces.
+                val known = current.firstOrNull()?.takeUnless { layout.anyType }
+                CopyItem(kind, source, known ?: layout.target(to.root, at, kind, source.copyExtension()), current, keepAs, layout.anyType)
             }
             val items = options.filter { (kind, _, _, current) ->
                 current.isEmpty() &&

@@ -37,6 +37,9 @@ sealed interface Pick {
 sealed class Layout(val frontEnd: FrontEnd) {
     abstract val kinds: Set<ArtKind>
 
+    /** Whether art is found by the game's name alone, so a .png can take the place of a .jpg. */
+    open val anyType = false
+
     /** Turns a folder the user (or auto-detect) picked into the folder holding the system folders. */
     abstract fun resolveRoot(picked: File): File?
     protected abstract fun systems(root: File): List<File>
@@ -223,6 +226,9 @@ object EsdeLayout : TypedLayout(
     ),
 ) {
     override val defaultFolder = "ES-DE"
+
+    // Its gamelists don't mention images. It looks for <game>.png, then .jpg, then .webp.
+    override val anyType = true
     override val subfolders = true
     override fun isSystem(folder: String) = folder != "CLEANUP"
 }

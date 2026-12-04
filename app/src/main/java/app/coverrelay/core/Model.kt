@@ -40,11 +40,15 @@ data class Library(val frontEnd: FrontEnd, val root: File, val games: List<GameA
  * One image to copy. [replaces] holds the files it takes the place of, empty when filling a gap. They're backed up,
  * unless [keepAs] gives each a new name, which keeps it in use after the new image.
  * An image can be there as both a .jpg and a .png, with no telling which the front end uses, so both are replaced.
+ * With [anyType], the front end takes whichever type is there, so one image in its own type replaces them all.
  */
-data class CopyItem(val kind: ArtKind, val source: File, val target: File, val replaces: List<File>, val keepAs: List<File> = emptyList()) {
-    val targets get() = replaces.ifEmpty { listOf(target) }
+data class CopyItem(
+    val kind: ArtKind, val source: File, val target: File, val replaces: List<File>,
+    val keepAs: List<File> = emptyList(), val anyType: Boolean = false,
+) {
+    val targets get() = if (anyType) listOf(target) else replaces.ifEmpty { listOf(target) }
     fun from(other: File) =
-        copy(source = other, target = if (replaces.isEmpty()) File(target.path.removeSuffix(target.extension) + other.copyExtension()) else target)
+        copy(source = other, target = if (anyType || replaces.isEmpty()) File(target.path.removeSuffix(target.extension) + other.copyExtension()) else target)
 }
 
 fun File.copyExtension() = extension.lowercase().let { if (it == "jpeg") "jpg" else it }

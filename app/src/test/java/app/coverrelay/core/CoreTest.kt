@@ -165,7 +165,7 @@ class CoreTest {
         assertTrue(copier.runs().isEmpty())
     }
 
-    @Test fun `replaced art keeps its filename and type, whichever way it goes`() {
+    @Test fun `replaced art keeps its filename and type, except in ES-DE`() {
         val twins = Twins(File(temp.root, "converted"))
         val copier = Copier(backups, twins) { source, target, type -> target.writeText("$type of ${source.readText()}") }
         fun roots(f: FrontEnd) = mapOf(FrontEnd.IISU to iisu, FrontEnd.COCOON to cocoon, FrontEnd.ESDE to esde).getValue(f)
@@ -178,14 +178,26 @@ class CoreTest {
             put(roots(to), path(to, "A", b), "old")
             val replace = { Planner.plan(Layout.of(from).scan(roots(from)), Layout.of(to).scan(roots(to)), RomIndex.EMPTY).replacing(twins).flatMap { it.items } }
             assertEquals(1, copier.run(replace(), "test").copied)
-            val same = a == b || b == "jpeg"
-            assertEquals(mapOf(path(to, "A", b) to (if (same) "" else "$b of ") + "new art $from$to$a$b"), tree(roots(to)))
+            val same = a == b || b == "jpeg" || to == FrontEnd.ESDE
+            val now = path(to, "A", if (to == FrontEnd.ESDE) a else b)
+            assertEquals(mapOf(now to (if (same) "" else "$b of ") + "new art $from$to$a$b"), tree(roots(to)))
             // A converted image still counts as the same art, even after a restart.
             assertTrue(replace().isEmpty())
-            assertTrue(Twins(File(temp.root, "converted")).same(File(roots(from), path(from, "A", a)), File(roots(to), path(to, "A", b))))
+            assertTrue(Twins(File(temp.root, "converted")).same(File(roots(from), path(from, "A", a)), File(roots(to), now)))
             copier.undo(copier.runs().first())
             assertEquals(mapOf(path(to, "A", b) to "old"), tree(roots(to)))
         }
+    }
+
+    @Test fun `one image replaces both a png and a jpg in ES-DE`() {
+        put(iisu, "gc/A/icon.png", "new")
+        put(esde, "gc/covers/A.png", "old png")
+        put(esde, "gc/covers/A.jpg", "old jpg")
+        val copier = Copier(backups)
+        assertEquals(1, copier.run(plan(FrontEnd.IISU, iisu, FrontEnd.ESDE, esde, replace = true).flatMap { it.items }, "test").copied)
+        assertEquals(mapOf("gc/covers/A.png" to "new"), tree(esde))
+        copier.undo(copier.runs().first())
+        assertEquals(mapOf("gc/covers/A.png" to "old png", "gc/covers/A.jpg" to "old jpg"), tree(esde))
     }
 
     @Test fun `undo leaves art changed since the copy and keeps its backup`() {

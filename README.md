@@ -20,7 +20,7 @@ Copies your game artwork between **iiSU**, **Cocoon** and **ES-DE** on Android h
 - **Copies as much as you choose:** one image, a game, every icon in a system, or everything. Nothing is selected until you pick it.
 - **Shows every game, or only the ones with something to copy.**
 - **Leaves existing art alone** unless you choose to replace it.
-- **Keeps filenames and types when it replaces art.** Front ends look for the exact file they know, so a PNG replacing a JPG is converted to a JPG. Both are updated if a game has both.
+- **Keeps filenames and types when it replaces art.** Cocoon looks for the exact file it knows, so a PNG replacing a JPG is converted to a JPG. iiSU is treated the same way. ES-DE takes any type, so nothing is converted there.
 - **Notices changes made outside the app.** It checks your artwork each time you open it or come back to it.
 - **Can undo any copy.** Files it replaces are backed up first, in `CoverRelay/backups` on internal storage.
 - **Works with a gamepad or touch**, on one screen or two.
