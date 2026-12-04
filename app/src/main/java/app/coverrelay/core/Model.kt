@@ -64,7 +64,15 @@ data class GamePlan(
 ) {
     val id: String get() = "${target.system}/${target.subfolder}/${target.name}"
 
-    /** Whether this picture is already there, so copying it would change nothing. */
-    fun has(kind: ArtKind, source: File, twins: Twins): Boolean =
-        existing?.series?.get(kind)?.any { twins.same(source, it) } ?: existing?.art?.get(kind).orEmpty().let { now -> now.isNotEmpty() && now.all { twins.same(source, it) } }
+    /**
+     * Whether this picture is already there, so copying it would change nothing. Where any type would do, a .jpg
+     * never counts as the same as a .png, and a .jpeg never counts, because ES-DE doesn't read those.
+     */
+    fun has(kind: ArtKind, source: File, twins: Twins): Boolean {
+        existing?.series?.get(kind)?.let { series -> return series.any { twins.same(source, it) } }
+        val anyType = options.any { it.kind == kind && it.anyType }
+        fun File.willDo() = !anyType || extension.lowercase().let { it == "png" || (it != "jpeg" && source.copyExtension() != "png") }
+        val now = existing?.art?.get(kind).orEmpty()
+        return now.isNotEmpty() && now.all { it.willDo() && twins.same(source, it) }
+    }
 }

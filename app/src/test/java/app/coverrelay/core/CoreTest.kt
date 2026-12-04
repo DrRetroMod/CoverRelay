@@ -189,6 +189,43 @@ class CoreTest {
         }
     }
 
+    @Test fun `a jpg made from a png is replaced by the png in ES-DE`() {
+        val twins = Twins()
+        val copier = Copier(backups, twins)
+        val source = put(iisu, "switch/A/icon.png", "the png")
+        twins.remember(source, put(esde, "switch/covers/A.jpg", "made by an earlier version"))
+        val replace = { Planner.plan(Layout.of(FrontEnd.IISU).scan(iisu), Layout.of(FrontEnd.ESDE).scan(esde), RomIndex.EMPTY).replacing(twins).flatMap { it.items } }
+        assertEquals(1, copier.run(replace(), "test").copied)
+        assertEquals(mapOf("switch/covers/A.png" to "the png"), tree(esde))
+        assertTrue(replace().isEmpty())
+    }
+
+    @Test fun `every mix of image types into ES-DE`() {
+        val types = listOf("png", "jpg", "webp", "jpeg")
+        val already = listOf(emptyList<String>()) + types.map { listOf(it) } + listOf(listOf("png", "jpg"), listOf("jpg", "webp"))
+        for (from in types) for (there in already) for (how in listOf("other art", "converted from it", "identical")) {
+            val case = "$from over $there ($how)"
+            listOf(iisu, esde, backups).forEach { dir -> dir.listFiles()?.forEach { it.deleteRecursively() } }
+            val twins = Twins()
+            val copier = Copier(backups, twins) { _, _, _ -> error("$case was converted") }
+            val source = put(iisu, "switch/A/icon.$from", "new art")
+            there.forEach { type ->
+                val old = put(esde, "switch/covers/A.$type", if (how == "identical") "new art" else "$how, as $type")
+                if (how == "converted from it") twins.remember(source, old)
+            }
+            val before = tree(esde)
+            val replace = { Planner.plan(Layout.of(FrontEnd.IISU).scan(iisu), Layout.of(FrontEnd.ESDE).scan(esde), RomIndex.EMPTY).replacing(twins).flatMap { it.items } }
+            val result = copier.run(replace(), "test")
+            assertEquals(case, emptyList<Failure>(), result.failures)
+            // ES-DE ends up with the image itself, unless it already had the same art as good or better.
+            val kept = there.isNotEmpty() && how != "other art" && (there == listOf("png") || (from != "png" && "jpeg" !in there))
+            assertEquals(case, if (kept) before else mapOf("switch/covers/A.${if (from == "jpeg") "jpg" else from}" to "new art"), tree(esde))
+            assertTrue("$case, again", replace().isEmpty())
+            copier.runs().forEach { copier.undo(it) }
+            assertEquals("$case, undone", before, tree(esde))
+        }
+    }
+
     @Test fun `one image replaces both a png and a jpg in ES-DE`() {
         put(iisu, "gc/A/icon.png", "new")
         put(esde, "gc/covers/A.png", "old png")
