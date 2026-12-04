@@ -15,19 +15,43 @@ data class Emulator(val core: String?, val packages: List<String>, val name: Str
     /** Some have the same name as an app and as a core. */
     val label get() = if (core == null) name else "$name core"
 
+    /** ES-DE can list several apps under one name, and opens the first that's installed. */
     fun same(other: Emulator) = core == other.core &&
-        (packages.any { it in other.packages } || core != null && (packages.isEmpty() || other.packages.isEmpty()))
+        (if (packages.isEmpty() || other.packages.isEmpty()) core != null else packages.first() == other.packages.first())
 }
 
 /** [id] is what a front end calls this emulator. */
 data class Known(val system: String, val id: String, val emulator: Emulator)
 
-/** Every emulator each front end supports, from a list made by tools/emulators.py. */
-class EmulatorNames(lines: Sequence<String>) {
-    private val all = lines.filter { it.isNotBlank() }.map { it.split('\t') }.groupBy({ FrontEnd.valueOf(it[0]) }) { (_, system, id, core, packages, name) ->
+/**
+ * Every emulator each front end supports, from a list made by tools/emulators.py. [installed] holds the apps on this device,
+ * and [fresh] the lists that could be read from the front ends themselves.
+ */
+class EmulatorNames(lines: Sequence<String>, private val installed: Set<String> = emptySet(), fresh: Map<FrontEnd, List<Known>> = emptyMap()) {
+    private val retroArch = builds.values.let { all -> all.firstOrNull { it in installed } ?: all.first() }
+    private val listed = lines.filter { it.isNotBlank() }.map { it.split('\t') }.groupBy({ FrontEnd.valueOf(it[0]) }) { (_, system, id, core, packages, name) ->
         Known(system, id, Emulator(core.ifEmpty { null }, packages.split(',').filter { it.isNotEmpty() }, name))
     }
+    private val cores = listed.values.flatten().associate { it.emulator.core to it.emulator.name }
+    private val all = (listed + fresh.filterValues { it.isNotEmpty() }).mapValues { (_, list) ->
+        list.map { known ->
+            val (core, packages, name) = known.emulator
+            known.copy(emulator = Emulator(core, packages.sortedBy { it !in installed }, if (core == name) cores[core] ?: name else name))
+        }
+    }
     private operator fun List<String>.component6() = this[5]
+
+    private fun of(frontEnd: FrontEnd, system: String, extra: List<Known> = emptyList()) =
+        // ES-DE only takes names it lists under that exact system.
+        (all[frontEnd].orEmpty() + extra).filter { it.system == system || frontEnd != FrontEnd.ESDE && Systems.canonical(it.system) == Systems.canonical(system) }
+
+    /** Whether it can be opened here, as far as anyone can tell. RetroArch's cores can't be seen. */
+    fun here(emulator: Emulator) = (if (emulator.packages.isEmpty()) builds.values else emulator.packages).any { it in installed }
+
+    /** Everything a system could use, with what's installed first. RetroArch versions that aren't installed are left out. */
+    fun options(frontEnd: FrontEnd, system: String, extra: List<Known>): List<Known> =
+        of(frontEnd, system, extra).distinctBy { it.id }.filter { it.emulator.core == null || here(it.emulator) || retroArch in it.emulator.packages }
+            .sortedWith(compareBy({ !here(it.emulator) }, { it.emulator.name.lowercase() }))
 
     fun systems(frontEnd: FrontEnd) = all[frontEnd].orEmpty().map { it.system }.toSet()
     fun default(frontEnd: FrontEnd, system: String) = all[frontEnd].orEmpty().firstOrNull { it.system == system }?.emulator
@@ -35,38 +59,64 @@ class EmulatorNames(lines: Sequence<String>) {
     fun find(frontEnd: FrontEnd, system: String, id: String): Emulator? =
         all[frontEnd].orEmpty().filter { it.id == id }.let { same -> same.firstOrNull { it.system == system } ?: same.firstOrNull() }?.emulator
 
-    /** The same emulator in another front end. [retroArch] is the one to use if it could be any. */
-    fun match(frontEnd: FrontEnd, system: String, emulator: Emulator, retroArch: String): Known? {
+    /** Whether this is the app that would open. Another one first in the list, if it's installed, would open instead. */
+    private fun List<String>.opens(app: String) = app in this && (first() == app || first() !in installed)
+
+    /** The same emulator in another front end. [extra] holds any it's known to use that aren't on its list. */
+    fun match(frontEnd: FrontEnd, system: String, emulator: Emulator, extra: List<Known> = emptyList()): Known? {
         val wanted = emulator.packages.firstOrNull() ?: retroArch
-        return all[frontEnd].orEmpty()
-            // ES-DE only takes names it lists under that exact system.
-            .filter { it.system == system || frontEnd != FrontEnd.ESDE && Systems.canonical(it.system) == Systems.canonical(system) }
-            .filter { it.emulator.core == emulator.core && (emulator.core != null || it.emulator.packages.any { p -> p in emulator.packages }) }
+        return of(frontEnd, system, extra)
+            .filter { it.emulator.core == emulator.core && (emulator.core != null || it.emulator.packages.opens(wanted)) }
             // An app can be listed several times, for different kinds of game. The plain one is named after just the app.
-            .minWithOrNull(compareBy({ wanted !in it.emulator.packages }, { !it.id.endsWith(emulator.core ?: wanted) }, { it.system != system }))
+            .minWithOrNull(compareBy({ it.emulator.packages.indexOf(wanted).let { n -> if (n < 0) Int.MAX_VALUE else n } }, { !it.emulator.name.equals(emulator.name, ignoreCase = true) }, { !it.id.endsWith(emulator.core ?: wanted) }, { it.system != system }))
     }
 }
+
+/** The closest to an emulator that has no match: the same one as an app, core or other edition, or else one of [others] that plays this system. */
+fun EmulatorNames.suggest(frontEnd: FrontEnd, system: String, emulator: Emulator, others: List<Emulator>, extra: List<Known>): Known? {
+    fun String.plain() = lowercase().replace(edition, "").filter { it.isLetterOrDigit() }
+    val name = emulator.name.plain()
+    val here = options(frontEnd, system, extra).filter { here(it.emulator) }
+    return here.firstOrNull { name.length > 2 && it.emulator.name.plain() == name }
+        ?: others.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.firstNotNullOfOrNull { (other, _) -> match(frontEnd, system, other, extra)?.takeIf { here(it.emulator) } }
+}
+private val edition = Regex("\\(.*?\\)|\\b(pro|plus|free|basic|lite|gold|premium|nightly|legacy|debug|dev|new|core|hw)\\b")
 
 /** An emulator chosen for a system, or for one game if it has a [file]. */
 data class Chosen(val system: String, val file: String?, val emulator: Emulator)
 
-/** What's chosen in one front end. [made] is when its backup was made, and [locate] gives its own name for a game's system. */
-class Choices(val made: Date?, val systems: Set<String>, val chosen: List<Chosen>, val locate: (system: String, file: String) -> String?)
+/**
+ * What's chosen in one front end. [made] is when its backup was made, and [locate] gives its own name for a game's system.
+ * [unlisted] holds emulators it uses that aren't on the list, perhaps because it's been updated.
+ */
+class Choices(
+    val made: Date?, val systems: Set<String>, val chosen: List<Chosen>, val unlisted: List<Known> = emptyList(),
+    val locate: (system: String, file: String) -> String?,
+)
 
-/** One emulator that could be copied. [now] is what the other front end uses, and [to] is null if it doesn't support this one. */
-data class EmulatorPlan(val system: String, val file: String?, val from: Emulator, val now: Emulator?, val to: Known?) {
-    val same get() = now?.same(from) == true
+/**
+ * One emulator that could be copied, from [source]. [now] is what the other front end uses, and [to] is null if it doesn't support this one.
+ * With [byHand], someone chose [to] themselves, and with [guess] it's only the closest there is.
+ */
+data class EmulatorPlan(
+    val system: String, val file: String?, val source: Chosen, val now: Emulator?, val to: Known?, val byHand: Boolean = false, val guess: Boolean = false,
+) {
+    val from get() = source.emulator
+    val same get() = now != null && (now == to?.emulator || !byHand && now.same(from) || guess)
     val copyable get() = to != null && !same
 
     companion object {
-        fun make(from: Choices, to: Choices, frontEnd: FrontEnd, names: EmulatorNames): List<EmulatorPlan> {
-            val retroArch = to.chosen.filter { it.emulator.core != null }.mapNotNull { it.emulator.packages.firstOrNull() }
-                .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: "com.retroarch.aarch64"
-            fun plan(system: String, file: String?, chosen: Chosen) = EmulatorPlan(
-                system, file, chosen.emulator,
-                to.chosen.firstOrNull { it.system == system && it.file == file }?.emulator,
-                names.match(frontEnd, system, chosen.emulator, retroArch),
-            )
+        /** [remembered] gives what someone chose by hand for an emulator before. */
+        fun make(from: Choices, to: Choices, frontEnd: FrontEnd, names: EmulatorNames, remembered: (String, Emulator) -> String? = { _, _ -> null }): List<EmulatorPlan> {
+            fun plan(system: String, file: String?, chosen: Chosen): EmulatorPlan {
+                val id = remembered(system, chosen.emulator)
+                val byHand = id?.let { names.options(frontEnd, system, to.unlisted).firstOrNull { it.id == id } }
+                val now = to.chosen.firstOrNull { it.system == system && it.file == file }?.emulator
+                val match = byHand ?: names.match(frontEnd, system, chosen.emulator, to.unlisted)
+                // A guess never takes the place of something already chosen.
+                val guess = if (match == null && now == null) names.suggest(frontEnd, system, chosen.emulator, from.chosen.filter { it.file == null }.map { it.emulator }, to.unlisted) else null
+                return EmulatorPlan(system, file, chosen, now, match ?: guess, byHand != null, guess != null)
+            }
             val (systems, games) = from.chosen.partition { it.file == null }
             val bySystem = to.systems.mapNotNull { system ->
                 val chosen = systems.firstOrNull { it.system == system } ?: systems.firstOrNull { Systems.canonical(it.system) == Systems.canonical(system) }
@@ -87,6 +137,10 @@ internal fun emulatorOf(id: String) = retroArchId.matchEntire(id)?.groupValues?.
 
 private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 private fun JSONObject.text(key: String) = if (isNull(key)) null else optString(key).ifEmpty { null }
+
+/** The emulators that aren't on the list, from each system and what the front end calls its emulator. */
+internal fun List<Pair<String, String>>.unlisted(frontEnd: FrontEnd, names: EmulatorNames) =
+    distinct().filter { (system, id) -> names.find(frontEnd, system, id) == null }.map { (system, id) -> Known(system, id, emulatorOf(id)) }
 
 /** Finds a game by its system, whatever either front end calls that. */
 internal fun locator(games: List<Pair<String, String>>): (String, String) -> String? {
@@ -132,13 +186,15 @@ class IisuEmulators(private val folder: File) {
         val command = from.text("command") ?: return null
         val core = libretro.find(command)?.groupValues?.get(1)
         val apps = packages.ifEmpty { listOf(command.substringBefore('/')).filter { '%' !in it } }
-        return Emulator(core, apps, from.text("commandLabel")?.removeSuffix(" core") ?: core ?: apps.firstOrNull() ?: return null)
+        // For apps, its command can be named after another app they're based on.
+        val app = from.text("emulatorName")?.removeSuffix(" (Standalone)").takeIf { core == null }
+        return Emulator(core, apps, app ?: from.text("commandLabel")?.removeSuffix(" core") ?: core ?: apps.firstOrNull() ?: return null)
     }
 
     /** Where a content:// address points, such as primary:ROMs/nes. */
     private fun path(uri: String) = URLDecoder.decode(uri.substringAfterLast("/document/").replace("+", "%2B"), "UTF-8")
 
-    private companion object { val libretro = Regex("LIBRETRO\\s+(?:\\S*/)?(\\S+?)_libretro_android") }
+    private companion object { val libretro = Regex("LIBRETRO\\s+(?:\\S*/)?(\\S+?)_libretro") }
 }
 
 /** RetroHrai!'s backups. Restoring one with Overwrite only changes the systems and games listed in it. */
@@ -163,6 +219,8 @@ class RetroHraiEmulators(private val backups: File, private val names: EmulatorN
         return Choices(
             Date(backup.getJSONObject("meta").getLong("createdAt")),
             platforms.filter { it in names.systems(FrontEnd.RETROHRAI) }.toSet() + systems.map { it.system }, systems + own,
+            (backup.getJSONArray("platformEmulators").objects().mapNotNull { e -> e.text("playerUniqueId")?.let { e.getString("platformKey") to it } } +
+                games.mapNotNull { g -> g.text("customPlayerUniqueId")?.let { g.getString("platformKey") to it } }).unlisted(FrontEnd.RETROHRAI, names),
             locator(games.map { it.getString("platformKey") to it.getString("fileName") }),
         )
     }
@@ -209,7 +267,7 @@ class EsdeEmulators(private val home: File, private val roms: RomIndex, private 
         val chosen = systems.flatMap { system ->
             val text = gamelist(system).takeIf { it.isFile }?.readText().orEmpty()
             // With none chosen, it uses the first on its list.
-            val emulator = label(text)?.let { names.find(FrontEnd.ESDE, system, it) } ?: names.default(FrontEnd.ESDE, system)
+            val emulator = label(text)?.let { names.find(FrontEnd.ESDE, system, it) ?: Emulator(null, emptyList(), it) } ?: names.default(FrontEnd.ESDE, system)
             listOfNotNull(emulator?.let { Chosen(system, null, it) }) + games.findAll(text).mapNotNull { game ->
                 val own = tag(game.value, "altemulator")?.let { names.find(FrontEnd.ESDE, system, it) } ?: return@mapNotNull null
                 tag(game.value, "path")?.let { Chosen(system, it.substringAfterLast('/'), own) }

@@ -19,7 +19,7 @@ apps = {
 }
 for system in ET.parse(f'{esde}/es_systems.xml').getroot().findall('system'):
     for command in system.findall('command'):
-        label, core = command.get('label') or '', re.search(r'/cores/(\S+?)_libretro_android\.so', command.text)
+        label, core = command.get('label') or '', re.search(r'/cores/(\S+?)_libretro(?:_android)?\.so', command.text)
         emulator = re.search(r'%EMULATOR_([^%]+)%', command.text)
         if core: core_names[core[1]][label] += 1
         packages = [] if core else apps.get(emulator and emulator[1], [])
@@ -49,7 +49,7 @@ for file in sorted(glob.glob(f'{retrohrai}/*.json')):
     for player in data.get('playerList') or [] if 'platform' in data else []:
         arguments = player['amStartArguments']
         app = re.search(r'-n\s+([^/\s]+)/', arguments)
-        core = re.search(r'LIBRETRO\s+(?:\S*/)?(\S+?)(?:_libretro_android\.so)?(?:\s|$)', arguments)
+        core = re.search(r'LIBRETRO\s+(?:\S*/)?(\S+?)(?:_libretro(?:_android)?\.so)?(?:\s|$)', arguments)
         if app:
             name = core_name(core[1]) if core else re.sub(r'^\S+ - ', '', player.get('name') or app[1])
             rows.append(['RETROHRAI', data['platform']['uniqueId'], player['uniqueId'], core[1] if core else '', app[1], name])

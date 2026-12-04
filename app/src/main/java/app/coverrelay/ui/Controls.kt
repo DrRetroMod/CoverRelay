@@ -68,6 +68,8 @@ private fun TopBar(s: UiState, vm: RelayViewModel) {
             Label(s.from.label, color = s.from.color, bold = true)
             Label("→", color = Muted)
             Label(s.to.label, color = s.to.color, bold = true)
+            // Emulators have changed, and they're copied from in here.
+            if (s.newEmulators > 0 && s.to != FrontEnd.IISU) Box(Modifier.size(8.dp).background(s.from.color, CircleShape))
         }
         Bar(Modifier.weight(1.1f), { vm.show(Overlay.Systems) }) {
             Label(s.system ?: "All systems", Modifier.weight(1f, fill = false), bold = true)
@@ -330,6 +332,8 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
         return
     }
     val first = firstFocus(overlay::class)
+    // Choosing one by hand comes back to the same place in the list.
+    val emulators = rememberLazyListState()
     Box(Modifier.fillMaxSize().background(Color(0xE612171A)).clickable(enabled = false) {}.padding(16.dp), Alignment.Center) {
         // Keeps the D-pad inside the dialog.
         Column(Modifier.focusProperties { exit = { FocusRequester.Cancel } }.focusGroup().widthIn(max = 520.dp).clip(Soft).background(Panel).padding(20.dp), Arrangement.spacedBy(14.dp)) {
@@ -340,11 +344,12 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                     RouteRow("To", s.to, onPick = vm::setTo)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Action("Done") { vm.back() }
-                        if (s.to != FrontEnd.IISU) Action("Copy emulators", primary = false) { vm.showEmulators() }
+                        if (s.to != FrontEnd.IISU) Action("Copy emulators" + if (s.newEmulators > 0) " (${s.newEmulators} changed)" else "", primary = false) { vm.showEmulators() }
                     }
                     if (s.to == FrontEnd.IISU) Label("Emulators can't be copied to iiSU yet, only from it.", color = Muted, lines = 2)
                 }
-                is Overlay.Emulators -> Emulators(overlay, s, vm, first)
+                is Overlay.Emulators -> Emulators(overlay, s, vm, first, emulators)
+                is Overlay.ChooseEmulator -> ChooseEmulator(overlay, s, vm, first)
                 Overlay.Systems -> {
                     Label("Choose a system", size = 20, bold = true)
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {

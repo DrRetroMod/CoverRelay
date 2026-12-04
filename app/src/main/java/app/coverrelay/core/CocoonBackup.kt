@@ -96,6 +96,8 @@ class CocoonBackup(private val media: File) {
         return Choices(
             made, systems.keys,
             systems.mapNotNull { chosen(it.key, null, it.value) } + games.mapNotNull { (system, file, fields) -> chosen(system, file, fields?.takeIf { !it.isNull("playerId") }?.getString("playerId")) },
+            (systems.toList() + games.map { (system, _, fields) -> system to fields?.takeIf { !it.isNull("playerId") }?.getString("playerId") })
+                .mapNotNull { (system, id) -> id?.takeIf { it.isNotEmpty() && it != "__none__" }?.let { system to it } }.unlisted(FrontEnd.COCOON, names),
             locator(games.map { it.first to it.second }),
         )
     }

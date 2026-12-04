@@ -2,6 +2,8 @@ package app.coverrelay
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.content.res.AssetManager
 import android.os.Environment
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -44,7 +46,9 @@ sealed interface Overlay {
     /** Chooses where a front end's art is, or with [backups] where iiSU saves its backups. */
     data class Browse(val frontEnd: FrontEnd, val dir: File?, val backups: Boolean = false) : Overlay
     /** [plans] is null while they're being read. [made] says how recent the backups they came from are. */
-    data class Emulators(val plans: List<EmulatorPlan>? = null, val picks: Set<EmulatorPlan> = emptySet(), val made: String = "") : Overlay
+    data class Emulators(val plans: List<EmulatorPlan>? = null, val picks: Set<EmulatorPlan> = emptySet(), val made: String = "", val unlisted: List<Known> = emptyList(), val changed: Set<Chosen> = emptySet()) : Overlay
+    /** Chooses an emulator by hand, then goes back to [list]. */
+    data class ChooseEmulator(val list: Emulators, val plan: EmulatorPlan, val options: List<Pair<Known, Boolean>>) : Overlay
     data class StartHere(val frontEnd: FrontEnd, val dir: File, val root: File) : Overlay
 }
 
@@ -82,6 +86,8 @@ data class UiState(
     /** How many copies to keep backups of. 0 keeps them all. */
     val keepCopies: Int = 0,
     val backups: Backups = Backups(),
+    /** How many emulators have changed in the front end they're copied from since they last were. */
+    val newEmulators: Int = 0,
     val focused: String? = null,
     /** The game and system to go back to once a new From or To has been matched. */
     val place: Place? = null,
@@ -131,7 +137,7 @@ data class UiState(
 
     fun route(from: FrontEnd, to: FrontEnd) = copy(
         // Changing both in a row leaves nothing on screen to go by the second time.
-        place = place ?: Place(game?.target, system), from = from, to = to,
+        place = place ?: Place(game?.target, system), from = from, to = to, newEmulators = if (from == this.from) newEmulators else 0,
         games = emptyList(), picks = emptyMap(), choices = emptyMap(), pickedSystem = null,
     )
 
@@ -222,6 +228,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
         val access = Environment.isExternalStorageManager()
         _state.update { it.copy(access = access) }
         if (access) measureBackups()
+        if (access && _state.value.ready) checkEmulators()
         // They may be back from making the backup it asked for.
         if (_state.value.overlay is Overlay.CocoonArt) showCocoonArt()
         if (!access || copy?.isActive == true) return
@@ -331,6 +338,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
     private fun setRoute(from: FrontEnd, to: FrontEnd) {
         prefs.edit().putString("from", from.name).putString("to", to.name).apply()
         _state.update { it.route(from, to) }
+        checkEmulators()
         match()
     }
 
@@ -383,6 +391,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
             show(overlay.copy(dir = if (overlay.dir in storage.volumes) null else overlay.dir.parentFile))
         } else {
             val fromOptions = overlay is Overlay.History || overlay is Overlay.Undo || overlay is Overlay.DeleteBackups || overlay is Overlay.Browse || overlay is Overlay.StartHere
+            if (overlay is Overlay.ChooseEmulator) return true.also { show(overlay.list) }
             if (overlay is Overlay.Browse && overlay.backups) return true.also { show(Overlay.Route) }
             show(if (fromOptions && _state.value.ready) Overlay.Options else null)
         }
@@ -485,15 +494,46 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private val emulatorNames by lazy { getApplication<Application>().assets.open("emulators.tsv").bufferedReader().use { r -> EmulatorNames(r.readLines().asSequence()) } }
+    private var emulatorNames = EmulatorNames(emptySequence())
+    private val memory = EmulatorMemory(File(app.filesDir, "emulators"))
+
+    /** Looks for choices that have changed. Only once some have been read, as before that nobody has used this. */
+    private fun checkEmulators() = viewModelScope.launch {
+        val from = _state.value.from
+        val changed = withContext(Dispatchers.IO) {
+            runCatching {
+                if (memory.load(from) == null) return@runCatching 0
+                if (from != FrontEnd.IISU) emulatorNames = readEmulatorNames()
+                choices(from)?.let { memory.save(from, it); memory.changed(from, it).size } ?: 0
+            }.getOrDefault(0)
+        }
+        _state.update { if (it.from == from) it.copy(newEmulators = changed) else it }
+    }
+
+    private fun readEmulatorNames(): EmulatorNames = getApplication<Application>().run {
+        val apps = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).map { it.activityInfo.packageName }
+        fun read(frontEnd: FrontEnd, name: String, list: (AssetManager) -> List<Known>) =
+            apps.firstOrNull { it.startsWith(name) }?.let { app -> runCatching { frontEnd to list(packageManager.getResourcesForApplication(app).assets) }.getOrNull() }
+        val fresh = listOfNotNull(
+            read(FrontEnd.ESDE, "org.es_de.frontend") { files ->
+                // People can add their own systems to ES-DE, which take over from its own.
+                fun all(name: String) = listOfNotNull(esdeHome()?.let { File(it, "custom_systems/$name") }?.takeIf { it.isFile }?.inputStream(), files.open("systems/android/$name"))
+                runCatching { EmulatorLists.esde(all("es_systems.xml"), all("es_find_rules.xml")) }
+                    .getOrElse { EmulatorLists.esde(listOf(files.open("systems/android/es_systems.xml")), listOf(files.open("systems/android/es_find_rules.xml"))) }
+            },
+            read(FrontEnd.RETROHRAI, "com.retrohrai.launcher") { files ->
+                files.list("platforms").orEmpty().filter { it.endsWith(".json") }.flatMap { name -> EmulatorLists.retroHrai(files.open("platforms/$name").use { it.readBytes() }.decodeToString()) }
+            },
+        ).toMap()
+        assets.open("emulators.tsv").bufferedReader().use { EmulatorNames(it.readLines().asSequence(), apps.toSet(), fresh) }
+    }
 
     private fun retroHraiBackups() = _state.value.roots[FrontEnd.RETROHRAI]?.parentFile?.let { RetroHraiEmulators(File(it, "Backups"), emulatorNames) }
 
     /** Its artwork can be kept somewhere else. */
-    private fun esdeEmulators(): EsdeEmulators? {
-        val home = (listOfNotNull(_state.value.roots[FrontEnd.ESDE]?.parentFile) + storage.volumes.map { File(it, "ES-DE") }).firstOrNull { File(it, "gamelists").isDirectory }
-        return home?.let { EsdeEmulators(it, snapshot?.roms ?: RomIndex.EMPTY, emulatorNames) }
-    }
+    private fun esdeHome() =
+        (listOfNotNull(_state.value.roots[FrontEnd.ESDE]?.parentFile) + storage.volumes.map { File(it, "ES-DE") }).firstOrNull { File(it, "gamelists").isDirectory }
+    private fun esdeEmulators() = esdeHome()?.let { EsdeEmulators(it, snapshot?.roms ?: RomIndex.EMPTY, emulatorNames) }
 
     private fun choices(frontEnd: FrontEnd): Choices? = when (frontEnd) {
         FrontEnd.IISU -> prefs.getString("iisuBackups", null)?.let { IisuEmulators(File(it)).read() }
@@ -508,15 +548,22 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val (a, b) = listOf(from, to).map { f -> choices(f) ?: return@runCatching missingEmulators(f) }
+                    emulatorNames = readEmulatorNames()
+                    val a = choices(from)?.also { memory.save(from, it) } ?: memory.load(from) ?: return@runCatching missingEmulators(from)
+                    val b = choices(to) ?: return@runCatching missingEmulators(to)
                     val made = listOf(from to a, to to b).mapNotNull { (f, read) ->
                         read.made?.let { "${f.label}, ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(it)}" }
                     }.joinToString("  ·  ")
-                    Overlay.Emulators(EmulatorPlan.make(a, b, to, emulatorNames), made = made)
+                    val plans = EmulatorPlan.make(a, b, to, emulatorNames) { system, emulator -> prefs.getString(choiceKey(to, system, emulator), null) }
+                    val (toCopy, done) = memory.changed(from, a).partition { new -> plans.any { it.copyable && it.source == new } }
+                    // There's nothing left to do about the others.
+                    memory.copied(from, done)
+                    Overlay.Emulators(plans.sortedBy { it.source !in toCopy }, made = made, unlisted = b.unlisted, changed = toCopy.toSet())
                 }.getOrElse { Overlay.Message("The emulators couldn't be read", it.message ?: "Unknown error") }
             }
             // It may have been closed meanwhile.
             _state.update { if (it.overlay == Overlay.Emulators()) it.copy(overlay = result) else it }
+            if (result is Overlay.Emulators) _state.update { if (it.from == from) it.copy(newEmulators = result.changed.size) else it }
         }
     }
 
@@ -528,6 +575,19 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun pickEmulators(picks: Set<EmulatorPlan>) = _state.update { s -> (s.overlay as? Overlay.Emulators)?.let { s.copy(overlay = it.copy(picks = picks)) } ?: s }
+
+    private fun choiceKey(to: FrontEnd, system: String, from: Emulator) = "emulator_${to}_${system}_${from.core ?: from.packages.firstOrNull() ?: from.name}"
+
+    fun chooseEmulator(list: Overlay.Emulators, plan: EmulatorPlan) =
+        show(Overlay.ChooseEmulator(list, plan, emulatorNames.options(_state.value.to, plan.system, list.unlisted).map { it to emulatorNames.here(it.emulator) }))
+
+    /** Remembered for next time, and ticked unless it's already what's used. */
+    fun useEmulator(overlay: Overlay.ChooseEmulator, to: Known) {
+        val (list, old) = overlay
+        prefs.edit().putString(choiceKey(_state.value.to, old.system, old.from), to.id).apply()
+        val new = old.copy(to = to, byHand = true, guess = false)
+        show(list.copy(plans = list.plans?.map { if (it == old) new else it }, picks = list.picks - old + setOf(new).filter { it.copyable }))
+    }
 
     fun copyEmulators() {
         val s = _state.value
@@ -561,8 +621,10 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }.getOrElse { Overlay.Message("The emulators weren't copied", it.message ?: "Unknown error") }
             }
+            if (message.title.startsWith(title)) withContext(Dispatchers.IO) { memory.copied(s.from, picks.map { it.source }) }
             show(message)
             measureBackups()
+            checkEmulators()
         }
     }
 

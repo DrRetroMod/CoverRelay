@@ -132,7 +132,13 @@ This copies which emulator or RetroArch core opens each system, and any game tha
    - **RetroHrai!:** Settings → Backups. Restore **CoverRelay_emulators** and choose **Overwrite**. It only holds the emulators you picked, so nothing else is overwritten.
    - **ES-DE:** open it again.
 
-Emulators the other front end doesn't support are dimmed. Install the emulators and cores themselves as usual, as CoverRelay only copies the choice.
+To choose a different emulator yourself, tap the one shown for the other front end. CoverRelay remembers it for next time. If nothing matches exactly, it may suggest the closest one, marked **Try**. **Select all** leaves those out.
+
+**If you change emulators later:** CoverRelay keeps its own copy of your choices and checks for changes when you open it. A dot beside the front ends' names means something has changed. In the list, it's marked **Changed** and comes first. For iiSU, Cocoon and RetroHrai!, it only sees changes once there's a new backup.
+
+**When front ends are updated:** CoverRelay reads the emulators ES-DE and RetroHrai! support from the versions on your device. For Cocoon it uses its own list, plus any emulators in your Cocoon backup.
+
+Install the emulators and cores themselves as usual, as CoverRelay only copies the choice.
 
 ### Backups
 

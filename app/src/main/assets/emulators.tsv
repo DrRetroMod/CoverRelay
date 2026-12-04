@@ -395,7 +395,7 @@ ESDE	msxturbor	blueMSX	bluemsx		blueMSX
 ESDE	msxturbor	MSX.emu (Standalone)		com.explusalpha.MsxEmu	MSX.emu
 ESDE	multivision	Gearsystem	gearsystem		Gearsystem
 ESDE	multivision	MasterGear (Standalone)		com.fms.mg	MasterGear
-ESDE	n3ds	Azahar		com.retroarch.aarch64,com.retroarch.ra32,com.retroarch	Azahar
+ESDE	n3ds	Azahar	azahar		Azahar
 ESDE	n3ds	Azahar (Standalone)		org.azahar_emu.azahar,io.github.lime3ds.android	Azahar
 ESDE	n3ds	AzaharPlus (Standalone)		io.github.azaharplus.android	AzaharPlus
 ESDE	n3ds	Citra	citra		Citra
@@ -778,7 +778,7 @@ COCOON	n3ds	3ds.io.github.mandarine3ds.mandarine		io.github.mandarine3ds.mandari
 COCOON	n3ds	3ds.com.antutu.ABenchMark		com.antutu.ABenchMark	Citra (Antutu)
 COCOON	n3ds	3ds.org.citra.emu		org.citra.emu	Citra
 COCOON	n3ds	3ds.org.citra.citra_emu.path		org.citra.citra_emu	Citra (org.citra.citra_emu)
-COCOON	n3ds	3ds.ra64.azahar	azahar	com.retroarch.aarch64	azahar
+COCOON	n3ds	3ds.ra64.azahar	azahar	com.retroarch.aarch64	Azahar
 COCOON	n3ds	3ds.ra64.citra2018	citra2018	com.retroarch.aarch64	Citra 2018
 COCOON	n3ds	3ds.ra32.citra2018	citra2018	com.retroarch.ra32	Citra 2018
 COCOON	n3ds	3ds.ra.citra2018	citra2018	com.retroarch	Citra 2018
@@ -1975,10 +1975,10 @@ RETROHRAI	3ds	3ds.com.antutu.ABenchMark		com.antutu.ABenchMark	org.citra.emu - a
 RETROHRAI	3ds	3ds.org.citra.emu		org.citra.emu	org.citra.emu
 RETROHRAI	3ds	3ds.ra64.citra	citra	com.retroarch.aarch64	Citra
 RETROHRAI	3ds	3ds.ra64.panda3ds	panda3ds	com.retroarch.aarch64	panda3ds
-RETROHRAI	3ds	3ds.ra64.azahar	azahar	com.retroarch.aarch64	azahar
+RETROHRAI	3ds	3ds.ra64.azahar	azahar	com.retroarch.aarch64	Azahar
 RETROHRAI	3ds	3ds.ra.citra	citra	com.retroarch	Citra
 RETROHRAI	3ds	3ds.ra.panda3ds	panda3ds	com.retroarch	panda3ds
-RETROHRAI	3ds	3ds.ra.azahar	azahar	com.retroarch	azahar
+RETROHRAI	3ds	3ds.ra.azahar	azahar	com.retroarch	Azahar
 RETROHRAI	n64	n64.org.mupen64plusae.v3.fzurita		org.mupen64plusae.v3.fzurita	org.mupen64plusae.v3.fzurita
 RETROHRAI	n64	n64.org.mupen64plusae.v3.alpha		org.mupen64plusae.v3.alpha	org.mupen64plusae.v3.alpha
 RETROHRAI	n64	n64.org.mupen64plusae.v3.fzurita.pro		org.mupen64plusae.v3.fzurita.pro	org.mupen64plusae.v3.fzurita.pro

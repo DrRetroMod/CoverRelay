@@ -131,15 +131,75 @@ class EmulatorTest {
 
     @Test fun `an emulator is found under each front end's own name`() {
         val mesen = Emulator("mesen", emptyList(), "Mesen")
-        assertEquals("nes.ra64.mesen", names.match(FrontEnd.COCOON, "nes", mesen, ra64)!!.id)
-        assertEquals("nes.ra32.mesen", names.match(FrontEnd.RETROHRAI, "nes", mesen, "com.retroarch.ra32")!!.id)
-        assertEquals("Mesen", names.match(FrontEnd.ESDE, "famicom", mesen.copy(packages = listOf(ra64)), ra64)!!.id)
-        assertNull(names.match(FrontEnd.ESDE, "psx", mesen, ra64))
+        val phone = EmulatorNames(File("src/main/assets/emulators.tsv").readLines().asSequence(), setOf("com.retroarch.ra32", "org.ppsspp.ppsspp"))
+        assertEquals("nes.ra64.mesen", names.match(FrontEnd.COCOON, "nes", mesen)!!.id)
+        assertEquals("nes.ra32.mesen", phone.match(FrontEnd.RETROHRAI, "nes", mesen)!!.id)
+        assertEquals("Mesen", names.match(FrontEnd.ESDE, "famicom", mesen.copy(packages = listOf(ra64)))!!.id)
+        assertNull(names.match(FrontEnd.ESDE, "psx", mesen))
+        // One ES-DE name covers PPSSPP Gold and PPSSPP, and opens the one that's installed.
+        val psp = phone.find(FrontEnd.ESDE, "psp", "PPSSPP (Standalone)")!!
+        assertEquals("psp.org.ppsspp.ppsspp", phone.match(FrontEnd.COCOON, "psp", psp)!!.id)
+        // Having only a fallback in common doesn't make them the same.
+        assertNull(names.match(FrontEnd.COCOON, "windows", names.find(FrontEnd.ESDE, "windows", "WinNative (Standalone)")!!))
+        // ES-DE would open PPSSPP Gold if that's installed too.
+        val both = EmulatorNames(File("src/main/assets/emulators.tsv").readLines().asSequence(), setOf("org.ppsspp.ppsspp", "org.ppsspp.ppssppgold"))
+        assertNull(both.match(FrontEnd.ESDE, "psp", psp))
+        // "melonDS (Standalone)" lists this app too, but would open melonDS if that's installed.
+        val dual = Emulator(null, listOf("me.magnum.melondualds"), "melonDualDS")
+        assertEquals("WatermelonDS (Standalone)", names.match(FrontEnd.ESDE, "nds", dual)!!.id)
+        assertFalse(names.find(FrontEnd.ESDE, "nds", "melonDS (Standalone)")!!.same(dual))
     }
 
     @Test fun `art goes in the folder RetroHrai has for that system`() {
         val known = names.systems(FrontEnd.RETROHRAI)
         names.systems(FrontEnd.COCOON).filter { id -> known.any { Systems.canonical(it) == id } }.forEach { assertTrue(it, RetroHraiLayout.system(it) in known) }
         assertEquals("coleco", RetroHraiLayout.system("colecovision"))
+    }
+
+    @Test fun `changed emulators stand out until they're copied`() {
+        val memory = EmulatorMemory(temp.newFolder())
+        val (before, mesen) = iisu() to Emulator("mesen", listOf(ra64), "Mesen")
+        assertNull(memory.load(FrontEnd.IISU))
+        memory.save(FrontEnd.IISU, before)
+        assertEquals(before.chosen, memory.load(FrontEnd.IISU)!!.chosen)
+        assertEquals(emptySet<Chosen>(), memory.changed(FrontEnd.IISU, before))
+
+        val new = Chosen("psx", null, mesen)
+        val after = Choices(Date(6), before.systems, before.chosen.map { if (it.system == "psx") new else it }) { _, _ -> null }
+        memory.save(FrontEnd.IISU, after)
+        assertEquals(setOf(new), memory.changed(FrontEnd.IISU, after))
+        memory.copied(FrontEnd.IISU, listOf(new))
+        assertEquals(emptySet<Chosen>(), memory.changed(FrontEnd.IISU, after))
+    }
+
+    @Test fun `an emulator with no match gets a suggestion, or whatever was chosen by hand`() {
+        val phone = EmulatorNames(File("src/main/assets/emulators.tsv").readLines().asSequence(), setOf(ra64, "com.flycast.emulator"))
+        val pizza = Chosen("megacd", null, Emulator(null, listOf("it.dbtecno.pizzaboyscpro"), "Pizza Boy SC Pro"))
+        val from = Choices(null, emptySet(), listOf(pizza, Chosen("megadrive", null, Emulator("genesis_plus_gx", listOf(ra64), "Genesis Plus GX")))) { _, _ -> null }
+        fun to(vararg chosen: Chosen) = Choices(null, setOf("segacd"), chosen.toList()) { _, _ -> null }
+        val plan = EmulatorPlan.make(from, to(), FrontEnd.COCOON, phone).single()
+        assertEquals("segacd.ra64.genesis_plus_gx" to true, plan.to!!.id to plan.guess)
+        // It never replaces something already chosen.
+        assertNull(EmulatorPlan.make(from, to(Chosen("segacd", null, Emulator("picodrive", listOf(ra64), "PicoDrive"))), FrontEnd.COCOON, phone).single().to)
+        val byHand = EmulatorPlan.make(from, to(), FrontEnd.COCOON, phone) { _, _ -> "segacd.ra64.picodrive" }.single()
+        assertEquals("segacd.ra64.picodrive" to false, byHand.to!!.id to byHand.guess)
+        // The same emulator as a core instead of an app.
+        assertEquals("dreamcast.com.flycast.emulator", phone.suggest(FrontEnd.COCOON, "dreamcast", Emulator("flycast_gles2", emptyList(), "Flycast"), emptyList(), emptyList())!!.id)
+    }
+
+    @Test fun `a front end's own list takes over from the one in the app`() {
+        val rules = "<ruleList><emulator name='NEW'><rule type='androidpackage'><entry>com.new.app/.Main</entry></rule></emulator></ruleList>"
+        fun system(name: String, command: String) = "<systemList><system><name>$name</name>$command</system></systemList>"
+        val esde = EmulatorLists.esde(
+            listOf(system("nes", "<command label='New (Standalone)'>%EMULATOR_NEW% x</command>"), system("nes", "<command label='Mesen'>%EMULATOR_RETROARCH% /cores/mesen_libretro_android.so</command>")).map { it.byteInputStream() },
+            listOf(rules.byteInputStream()),
+        )
+        assertEquals(listOf(Known("nes", "New (Standalone)", Emulator(null, listOf("com.new.app"), "New"))), esde)
+        val hrai = EmulatorLists.retroHrai(json("""{'platform': {'uniqueId': 'nes'}, 'playerList': [{'uniqueId': 'nes.ra64.mesen9', 'name': 'nes - x',
+            'amStartArguments': '-n com.retroarch.aarch64/x -e LIBRETRO /data/cores/mesen9_libretro_android.so -e ROM {file.path}'}]}"""))
+        val fresh = EmulatorNames(File("src/main/assets/emulators.tsv").readLines().asSequence(), emptySet(), mapOf(FrontEnd.ESDE to esde, FrontEnd.RETROHRAI to hrai))
+        assertNull(fresh.match(FrontEnd.ESDE, "nes", Emulator("mesen", listOf(ra64), "Mesen")))
+        assertEquals("nes.ra64.mesen9", fresh.match(FrontEnd.RETROHRAI, "nes", Emulator("mesen9", listOf(ra64), "Mesen 9"))!!.id)
+        assertEquals("nes.ra64.mesen", fresh.match(FrontEnd.COCOON, "nes", Emulator("mesen", listOf(ra64), "Mesen"))!!.id)
     }
 }
