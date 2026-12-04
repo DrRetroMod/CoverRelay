@@ -184,7 +184,10 @@ private fun Games(s: UiState, vm: RelayViewModel, modifier: Modifier) {
                     val narrow = maxWidth < 440.dp
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (narrow) chips(Modifier) else ImageHeadings(s) { chips(Modifier.weight(1f)) }
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val list = rememberLazyListState()
+                        // After changing From or To, the game that was selected still is. It may be far down the list.
+                        LaunchedEffect(s.from, s.to) { list.scrollToItem(maxOf(0, s.visible.indexOf(s.game))) }
+                        LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(s.visible, key = { it.id }) { GameRow(it, s, vm, narrow) }
                         }
                     }

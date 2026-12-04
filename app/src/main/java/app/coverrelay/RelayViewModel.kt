@@ -37,6 +37,9 @@ sealed interface Overlay {
 /** How much one copy covers. Starts at one system, so a first try stays small. */
 enum class Scope(val label: String) { GAME("One game"), SYSTEM("One system"), ALL("Everything") }
 
+/** Null means no game, or every system. */
+data class Place(val game: Location?, val system: String?)
+
 data class UiState(
     val access: Boolean = false,
     /** False until the first-run setup is finished. */
@@ -71,6 +74,8 @@ data class UiState(
     val keepCopies: Int = 0,
     val backups: Backups = Backups(),
     val focused: String? = null,
+    /** The game and system to go back to once a new From or To has been matched. */
+    val place: Place? = null,
     val overlay: Overlay? = null,
     val dual: Boolean = false,
     /** Whether there is a second screen, and whether to use it. */
@@ -90,6 +95,22 @@ data class UiState(
     val allTicked = tickable.all { ticked(it).isNotEmpty() }
     val chosen = (if (scope == Scope.GAME) listOfNotNull(game) else visible).filter { ticked(it).isNotEmpty() }
     val items = chosen.flatMap { ticked(it) }
+
+    fun route(from: FrontEnd, to: FrontEnd) = copy(
+        // Changing both in a row leaves nothing on screen to go by the second time.
+        place = place ?: Place(game?.target, system), from = from, to = to,
+        games = emptyList(), excluded = emptySet(), picks = emptyMap(), choices = emptyMap(), pickedSystem = null,
+    )
+
+    /** Front ends can have different names for one system, so this finds the same place under its new name. */
+    fun matched(plan: List<GamePlan>): UiState {
+        // With nothing to show, the place is kept for the next change.
+        val place = place.takeIf { plan.isNotEmpty() } ?: return copy(games = plan)
+        fun GamePlan.isIn(system: String) = Systems.canonical(target.system) == Systems.canonical(system)
+        val game = place.game?.let { old -> plan.filter { it.target.name == old.name && it.isIn(old.system) }.let { same -> same.firstOrNull { it.target == old } ?: same.firstOrNull() } }
+        val system = place.system?.let { old -> game?.target?.system ?: plan.firstOrNull { it.isIn(old) }?.target?.system }
+        return copy(games = plan, place = null, focused = game?.id ?: focused, pickedSystem = system)
+    }
 
     /** The images that will be copied for this game. */
     fun ticked(game: GamePlan): List<CopyItem> = when {
@@ -227,7 +248,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
                 if (from == null || to == null) emptyList() else Planner.plan(from, to, read.roms, s.kinds, s.replace, progress, twins)
             }
             ticker.cancel()
-            _state.update { it.copy(roots = read.roots, picked = read.picked, games = plan, matching = null) }
+            _state.update { it.matched(plan).copy(roots = read.roots, picked = read.picked, matching = null) }
         }
     }
 
@@ -275,7 +296,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun setRoute(from: FrontEnd, to: FrontEnd) {
         prefs.edit().putString("from", from.name).putString("to", to.name).apply()
-        _state.update { it.copy(from = from, to = to, games = emptyList(), excluded = emptySet(), picks = emptyMap(), choices = emptyMap(), pickedSystem = null) }
+        _state.update { it.route(from, to) }
         match()
     }
 

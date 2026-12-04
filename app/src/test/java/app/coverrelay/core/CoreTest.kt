@@ -349,6 +349,29 @@ class CoreTest {
         assertEquals(3, oneGame.toggleGame(new).items.size)
     }
 
+    @Test fun `changing From or To keeps the game and system`() {
+        listOf("gba/A", "megadrive/A", "megadrive/B", "psx/C").forEach { put(iisu, "$it/icon.png") }
+        put(cocoon, "genesis/icon/B.png")
+        val toCocoon = plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon)
+        val toIisu = plan(FrontEnd.COCOON, cocoon, FrontEnd.IISU, iisu)
+        val toEsde = plan(FrontEnd.IISU, iisu, FrontEnd.ESDE, esde)
+
+        val start = UiState(games = toCocoon, pickedSystem = "genesis", focused = toCocoon.single { it.target.name == "B" }.id)
+        val back = start.route(FrontEnd.COCOON, FrontEnd.IISU).matched(toIisu)
+        assertEquals("megadrive" to "B", back.system to back.game!!.target.name)
+        // Two changes in a row, before the first has been matched.
+        val twice = start.route(FrontEnd.COCOON, FrontEnd.IISU).route(FrontEnd.IISU, FrontEnd.ESDE).matched(toEsde)
+        assertEquals("megadrive" to "B", twice.system to twice.game!!.target.name)
+        // Passing through a front end with no art.
+        val through = start.route(FrontEnd.ESDE, FrontEnd.IISU).matched(emptyList()).route(FrontEnd.COCOON, FrontEnd.IISU).matched(toIisu)
+        assertEquals("megadrive" to "B", through.system to through.game!!.target.name)
+        // Every system stays every system.
+        val all = start.copy(scope = Scope.ALL, pickedSystem = null).route(FrontEnd.COCOON, FrontEnd.IISU).matched(toIisu)
+        assertEquals(null to "B", all.system to all.game!!.target.name)
+        // Reading storage again moves nothing.
+        assertEquals("psx", back.copy(pickedSystem = "psx").matched(toIisu).system)
+    }
+
     @Test fun `one of several heroes can be chosen`() {
         listOf("hero_1.png", "hero_2.jpg", "hero_10.png", "icon.png").forEach { put(iisu, "gba/A/$it") }
         val start = UiState(games = plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon))
