@@ -2,9 +2,10 @@ package app.coverrelay.core
 
 import java.io.File
 import java.io.RandomAccessFile
+import java.io.Serializable
 
 /** Where each ROM really is. iiSU and ES-DE artwork has to mirror this. */
-class RomIndex(private val byName: Map<Pair<String, String>, List<Location>>, val systems: Set<String>) {
+class RomIndex(private val byName: Map<Pair<String, String>, List<Location>>, val systems: Set<String>) : Serializable {
     private val names = byName.keys.map { it.second }.toSet()
     private val covered = systems.map(Systems::canonical).toSet()
 
@@ -16,45 +17,58 @@ class RomIndex(private val byName: Map<Pair<String, String>, List<Location>>, va
     fun find(system: String, name: String) = byName[Systems.canonical(system) to name].orEmpty()
 
     companion object {
+        /** Never folders, so there's no need to ask, which is slow. ES-DE does have folders ending in .m3u and .cue. */
+        private val fileExtensions = (
+            "zip 7z rar iso chd cso rvz wbfs wad gcm gcz nkit ciso nsp xci nes fds sfc smc gb gbc gba nds 3ds cci cxi cia n64 z64 v64 " +
+                "md gen smd 32x sms gg sg pce ngp ngc ws wsc a26 a78 lnx vb min pbp gdi bin img sub ccd mds mdf wux wua rpx " +
+                "sav srm state dat txt xml json png jpg jpeg webp mp4 pdf pak pck mp3 ogg wav dll exe ini cfg db"
+            ).split(" ").toSet()
         val EMPTY = RomIndex(emptyMap(), emptySet())
 
         /** [known] holds system names already in use, to tell system folders from folders that hold them. */
-        fun scan(roots: List<File>, known: Collection<String> = emptyList()): RomIndex {
+        fun scan(roots: List<File>, known: Collection<String> = emptyList(), progress: Progress = Progress()): RomIndex {
             val knownIds = known.map(Systems::canonical).toSet()
             fun File.isSystem() = Systems.canonical(name.trim()) in knownIds
             val found = LinkedHashSet<Location>()
             val systems = sortedSetOf<String>()
-            fun visit(dir: File, system: String, subfolder: String, depth: Int) {
-                dir.listFiles()?.filter { !it.name.startsWith(".") }?.forEach { f ->
-                    if (f.isDirectory) {
+            fun visit(dir: File, system: String, subfolder: String, depth: Int, found: MutableSet<Location>) {
+                val children = dir.listFiles()?.filter { !it.name.startsWith(".") }.orEmpty()
+                progress.read(children.size)
+                children.forEach { f ->
+                    if (f.extension.lowercase() !in fileExtensions && f.isDirectory) {
                         found += Location(system, subfolder, f.name)
-                        if (depth < 3) visit(f, system, if (subfolder.isEmpty()) f.name else "$subfolder/${f.name}", depth + 1)
+                        if (depth < 3) visit(f, system, if (subfolder.isEmpty()) f.name else "$subfolder/${f.name}", depth + 1, found)
                     } else {
                         found += Location(system, subfolder, f.nameWithoutExtension)
                     }
                 }
             }
             fun folders(dir: File) = dir.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }.orEmpty()
+            val folders = mutableListOf<File>()
             fun visitRoot(dir: File, depth: Int) {
                 folders(dir).forEach {
                     if (depth < 2 && !it.isSystem() && folders(it).any { inner -> inner.isSystem() }) return@forEach visitRoot(it, depth + 1)
-                    val before = found.size
-                    val system = it.name.trim()
-                    visit(it, system, "", 0)
-                    if (found.size > before) systems += system
+                    folders += it
                 }
             }
             roots.forEach { visitRoot(it, 0) }
+            folders.parallel(progress) { dir -> LinkedHashSet<Location>().also { visit(dir, dir.name.trim(), "", 0, it) } }.forEach { games ->
+                games.firstOrNull()?.let { systems += it.system }
+                found += games
+            }
             return RomIndex(found.groupBy { Systems.canonical(it.system) to it.name }, systems)
         }
     }
 }
 
 object Planner {
-    fun plan(from: Library, to: Library, roms: RomIndex, kinds: Set<ArtKind>, replace: Boolean): List<GamePlan> {
+    fun plan(from: Library, to: Library, roms: RomIndex, kinds: Set<ArtKind>, replace: Boolean, progress: Progress = Progress()): List<GamePlan> {
         val layout = Layout.of(to.frontEnd)
         val claimed = HashSet<String>()
+        progress.total = from.games.size
         return from.games.mapNotNull { game ->
+            progress.read(1)
+            progress.finishedOne()
             val at = locate(game, from, to, roms) ?: return@mapNotNull null
             val existing = to[at]
             val items = ArtKind.entries.filter { it in kinds && it in layout.kinds }.mapNotNull { kind ->

@@ -11,8 +11,8 @@ android {
         applicationId = "app.coverrelay"
         minSdk = 30
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.1.5-alpha"
+        versionCode = 7
+        versionName = "0.1.6-alpha"
     }
     // Signed with this computer's debug key, so alpha builds install over each other.
     buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }

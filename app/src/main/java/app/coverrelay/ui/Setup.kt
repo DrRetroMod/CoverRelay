@@ -25,7 +25,7 @@ fun Logo(modifier: Modifier = Modifier) = Image(painterResource(R.drawable.logo)
 fun Access(dual: Boolean, openSetting: () -> Unit) {
     val first = firstFocus(Unit)
     Page({ Action("Open the setting", Modifier.focusRequester(first), onClick = openSetting) }) {
-        if (!dual) Logo(Modifier.padding(bottom = 12.dp))
+        if (!dual) Logo(Modifier.padding(bottom = 12.dp).widthIn(max = 400.dp).fillMaxWidth().aspectRatio(5.5f))
         Label("Let CoverRelay reach your artwork", size = 24, bold = true, lines = 2)
         Label("Your front ends keep artwork in their own folders. Turn on All files access, then come back here. CoverRelay has no internet access.", color = Muted, size = 15, lines = 6)
     }
@@ -38,7 +38,7 @@ fun Folders(s: UiState, vm: RelayViewModel) {
     val enough = s.roots.size >= 2
     Page({ Action(if (enough || s.scanning) "Continue" else "Continue anyway", Modifier.focusRequester(first)) { vm.finishSetup() } }) {
         Label(if (s.scanning && s.roots.isEmpty()) "Finding your artwork" else if (s.roots.isEmpty()) "No artwork found" else "Is this your artwork?", size = 22, bold = true, lines = 2)
-        Label(if (enough || s.scanning) "Select a front end to choose its folder yourself." else "Copying needs two front ends. Select one to choose its folder yourself.", color = Muted, lines = 3)
+        Label(if (enough || s.scanning) "Nothing is copied until you choose to. Select one to change it." else "Copying needs two front ends. Select one to choose its folder yourself.", color = Muted, lines = 3)
         FrontEnd.entries.forEach { f ->
             val root = s.roots[f]
             val count = s.counts[f]
@@ -50,13 +50,13 @@ fun Folders(s: UiState, vm: RelayViewModel) {
                 Column(Modifier.weight(1f)) {
                     Label(
                         when {
-                            root == null -> if (s.scanning) "Looking" else "Not found"
-                            count == null -> "Counting games"
-                            count == 0 -> "No art yet"
+                            root == null -> if (f in s.looking) "Looking" else "Not found"
+                            f in s.looking -> if (count == null) "Counting games" else "%,d games so far".format(count)
+                            count == null || count == 0 -> "No art yet"
                             else -> "%,d %s with art".format(count, if (count == 1) "game" else "games")
                         },
                     )
-                    root?.let { Label(it.path.removePrefix("/storage/emulated/0/"), color = Muted, size = 12, lines = 2) }
+                    root?.let { Label(it.path.removePrefix("/storage/emulated/0/").removeSuffix("/iiSULauncher/assets/media/roms/consoles").removeSuffix("/downloaded_media"), color = Muted, size = 12, lines = 2) }
                 }
                 Label(if (root == null) "Choose" else "Change", color = Muted, bold = true)
             }

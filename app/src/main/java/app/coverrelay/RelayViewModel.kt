@@ -8,10 +8,15 @@ import androidx.lifecycle.viewModelScope
 import app.coverrelay.core.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -40,9 +45,14 @@ data class UiState(
     val picked: Set<FrontEnd> = emptySet(),
     /** How many games have art in each front end. Only counted during setup. */
     val counts: Map<FrontEnd, Int> = emptyMap(),
+    /** Front ends setup is still finding or counting. */
+    val looking: Set<FrontEnd> = emptySet(),
     val kinds: Set<ArtKind> = ArtKind.entries.toSet(),
     val replace: Boolean = false,
-    val scanning: Boolean = false,
+    /** Reading storage, perhaps while showing what was there last time. */
+    val reading: Boolean = false,
+    val steps: List<Step> = emptyList(),
+    val matching: Step? = null,
     val plan: List<GamePlan> = emptyList(),
     val scope: Scope = Scope.SYSTEM,
     val pickedSystem: String? = null,
@@ -60,6 +70,9 @@ data class UiState(
     val game = visible.firstOrNull { it.id == focused } ?: visible.firstOrNull()
     val chosen = if (scope == Scope.GAME) listOfNotNull(game) else visible.filter { it.id !in excluded }
     val items = chosen.flatMap { it.items }
+    /** Copying waits for this, so it never works from out-of-date information. */
+    val scanning = reading || matching != null
+    val progress = (steps + listOfNotNull(matching)).let { all -> if (all.isEmpty()) 0f else all.sumOf { it.fraction.toDouble() }.toFloat() / all.size }
     val availableKinds = ArtKind.entries.filter { it in Layout.of(from).kinds && it in Layout.of(to).kinds }
 }
 
@@ -68,61 +81,113 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("relay", Context.MODE_PRIVATE)
     private val copier = Copier(File(Environment.getExternalStorageDirectory(), "CoverRelay/backups"))
     private var scan: Job? = null
+    private var matching: Job? = null
+    private var snapshot: Snapshot? = null
+    private val saved = File(app.cacheDir, "artwork")
     private var copy: Job? = null
     @Volatile private var stopRequested = false
 
     private val _state = MutableStateFlow(
         UiState(
             ready = prefs.getBoolean("ready", false),
-            from = saved("from", FrontEnd.IISU),
-            to = saved("to", FrontEnd.COCOON),
+            from = savedRoute("from", FrontEnd.IISU),
+            to = savedRoute("to", FrontEnd.COCOON),
             scope = Scope.entries.firstOrNull { it.name == prefs.getString("scope", null) } ?: Scope.SYSTEM,
             controlsOnSecond = prefs.getBoolean("controlsOnSecond", true),
         ),
     )
     val state = _state.asStateFlow()
 
-    private fun saved(key: String, default: FrontEnd) =
+    private fun savedRoute(key: String, default: FrontEnd) =
         FrontEnd.entries.firstOrNull { it.name == prefs.getString(key, null) } ?: default
 
     /** Called whenever the app comes to the front, since the other front ends may have changed things. */
     fun refresh() {
         val access = Environment.isExternalStorageManager()
         _state.update { it.copy(access = access) }
-        if (access && copy?.isActive != true) rescan()
+        // A read already under way carries on, or leaving and coming back would start it again.
+        if (access && copy?.isActive != true && scan?.isActive != true) rescan()
     }
 
-    private fun rescan() {
+    /** Reads storage again. Whatever was read last time stays on screen meanwhile. */
+    private fun rescan(changed: Set<FrontEnd> = FrontEnd.entries.toSet(), roms: Boolean = true) {
+        // Cutting a read short means it still has to be done in full.
+        val everything = scan?.isActive == true
         scan?.cancel()
-        _state.update { it.copy(scanning = true) }
+        _state.update { it.copy(reading = true, steps = emptyList()) }
         scan = viewModelScope.launch {
+            if (!_state.value.ready) return@launch findArtwork(withContext(Dispatchers.IO) { pickedRoots() })
+            if (snapshot == null) withContext(Dispatchers.IO) { Snapshot.load(saved) }?.let { snapshot = it; match() }
+            val old = snapshot.takeIf { !everything }
+            val scope = this
+            val steps = FrontEnd.entries.associateWith { Progress(it.label) { scope.ensureActive() } }
+            val romStep = Progress("Your ROMs") { scope.ensureActive() }
+            val ticker = ticker { _state.update { it.copy(steps = (steps.values + romStep).map(Progress::now)) } }
+            val new = withContext(Dispatchers.IO) {
+                val picked = pickedRoots()
+                val roots = FrontEnd.entries.mapNotNull { f -> (picked[f] ?: storage.detect(f))?.let { f to it } }.toMap()
+                val libraries = FrontEnd.entries.map { f ->
+                    async {
+                        val kept = old?.libraries?.get(f)?.takeIf { f !in changed && it.root == roots[f] }
+                        (kept ?: roots[f]?.let { Layout.of(f).scan(it, steps.getValue(f)) }).also { steps.getValue(f).done = true }
+                    }
+                }.awaitAll().filterNotNull().associateBy { it.frontEnd }
+                val index = old?.roms?.takeIf { !roms } ?: RomIndex.scan(storage.romRoots(), libraries.values.flatMap { it.systems }.toSet(), romStep)
+                Snapshot(roots, picked.keys.toSet(), libraries, index)
+            }
+            ticker.cancel()
+            snapshot = new
+            match()
+            _state.update { it.copy(reading = false) }
+            withContext(Dispatchers.IO) { runCatching { new.save(saved) } }
+        }
+    }
+
+    /** Works out what to copy from what's already been read. Does nothing before the first read, which ends by calling this. */
+    private fun match() {
+        val read = snapshot ?: return
+        matching?.cancel()
+        _state.update { it.copy(matching = Step("Matching games", 0, 0f)) }
+        matching = viewModelScope.launch {
             val s = _state.value
-            val picked = withContext(Dispatchers.IO) { pickedRoots() }
-            val roots = withContext(Dispatchers.IO) {
-                FrontEnd.entries.mapNotNull { f -> (picked[f] ?: storage.detect(f))?.let { f to it } }.toMap()
-            }
-            if (!s.ready) {
-                _state.update { it.copy(roots = roots, picked = picked.keys, counts = it.counts.filterKeys { f -> it.roots[f] == roots[f] }) }
-                roots.forEach { (f, root) ->
-                    val n = withContext(Dispatchers.IO) { Layout.of(f).scan(root).games.count { !it.isFolder } }
-                    _state.update { it.copy(counts = it.counts + (f to n)) }
-                }
-                _state.update { it.copy(scanning = false) }
-                return@launch
-            }
+            val scope = this
+            val progress = Progress("Matching games") { scope.ensureActive() }
+            val ticker = ticker { _state.update { it.copy(matching = progress.now()) } }
             val plan = withContext(Dispatchers.IO) {
-                val from = roots[s.from]
-                val to = roots[s.to]
-                if (from == null || to == null) emptyList() else {
-                    val source = Layout.of(s.from).scan(from)
-                    val target = Layout.of(s.to).scan(to)
-                    Planner.plan(source, target, RomIndex.scan(storage.romRoots(), source.systems + target.systems), s.kinds, s.replace)
-                }
+                val from = read.libraries[s.from]
+                val to = read.libraries[s.to]
+                if (from == null || to == null) emptyList() else Planner.plan(from, to, read.roms, s.kinds, s.replace, progress)
             }
-            if (isActive) _state.update {
-                it.copy(roots = roots, picked = picked.keys, plan = plan, scanning = false)
+            ticker.cancel()
+            _state.update { it.copy(roots = read.roots, picked = read.picked, plan = plan, matching = null) }
+        }
+    }
+
+    private fun CoroutineScope.ticker(show: () -> Unit) = launch { while (true) { show(); delay(200) } }
+
+    /** For setup: each front end shows up as soon as it's found, then its count climbs. */
+    private suspend fun findArtwork(picked: Map<FrontEnd, File>) {
+        _state.update { it.copy(picked = picked.keys, looking = FrontEnd.entries.toSet()) }
+        coroutineScope {
+            FrontEnd.entries.forEach { f ->
+                launch(Dispatchers.IO) {
+                    val root = picked[f] ?: storage.detect(f)
+                    ensureActive()
+                    _state.update {
+                        it.copy(roots = if (root == null) it.roots - f else it.roots + (f to root), counts = if (it.roots[f] == root) it.counts else it.counts - f)
+                    }
+                    val total = root?.let {
+                        Layout.of(f).count(it) { n ->
+                            ensureActive()
+                            _state.update { s -> s.copy(counts = s.counts + (f to maxOf(n, s.counts[f] ?: 0))) }
+                        }
+                    }
+                    ensureActive()
+                    _state.update { it.copy(looking = it.looking - f, counts = if (total == null) it.counts else it.counts + (f to total)) }
+                }
             }
         }
+        _state.update { it.copy(reading = false) }
     }
 
     /** A chosen folder may not exist until the first copy, but what it sits in must: the SD card could be out. */
@@ -136,13 +201,14 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(ready = true) }
         // Start from a pair that's really here, going from the one with the most art.
         val found = s.roots.keys.sortedByDescending { s.counts[it] ?: 0 }
-        if (found.size >= 2 && !found.containsAll(listOf(s.from, s.to))) setRoute(found[0], found[1]) else rescan()
+        if (found.size >= 2 && !found.containsAll(listOf(s.from, s.to))) setRoute(found[0], found[1])
+        rescan()
     }
 
     private fun setRoute(from: FrontEnd, to: FrontEnd) {
         prefs.edit().putString("from", from.name).putString("to", to.name).apply()
         _state.update { it.copy(from = from, to = to, plan = emptyList(), excluded = emptySet(), pickedSystem = null) }
-        rescan()
+        match()
     }
 
     fun setFrom(f: FrontEnd) = _state.value.let { setRoute(f, if (f == it.to) it.from else it.to) }
@@ -150,10 +216,10 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleKind(kind: ArtKind) {
         _state.update { it.copy(kinds = if (kind in it.kinds) it.kinds - kind else it.kinds + kind) }
-        rescan()
+        match()
     }
 
-    fun setReplace(replace: Boolean) { _state.update { it.copy(replace = replace) }; rescan() }
+    fun setReplace(replace: Boolean) { _state.update { it.copy(replace = replace) }; match() }
     fun setSystem(system: String?) = _state.update { it.copy(pickedSystem = system) }
     fun setScope(scope: Scope) {
         prefs.edit().putString("scope", scope.name).apply()
@@ -205,6 +271,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
     fun useRoot(frontEnd: FrontEnd, root: File?) {
         prefs.edit().putString("root_$frontEnd", root?.path).apply()
         show(null)
+        _state.update { it.copy(plan = emptyList()) }
         rescan()
     }
 
@@ -232,7 +299,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
                 Overlay.Message("${images(result.copied)} copied to ${s.to.label}", nextStep(s.to) + failed, result.run)
             }
             show(message)
-            rescan()
+            rescan(changed = setOf(s.to), roms = false)
         }
     }
 
@@ -253,7 +320,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
             show(result.fold({
                 Overlay.Message("Copy undone", "${images(it.undone)} taken back." + if (it.kept > 0) " ${it.kept} had changed since, so they were left alone." else "")
             }, { Overlay.Message("Couldn't undo everything", it.message ?: "Unknown error") }))
-            rescan()
+            rescan(roms = false)
         }
     }
 }

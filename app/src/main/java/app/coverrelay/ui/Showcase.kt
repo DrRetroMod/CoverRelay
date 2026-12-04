@@ -3,6 +3,8 @@ package app.coverrelay.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,7 +27,9 @@ fun Showcase(s: UiState, modifier: Modifier = Modifier) {
     val game = s.game
     if (game == null) {
         Box(modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
-            if (!s.access || !s.ready) Logo(Modifier.width(360.dp).aspectRatio(5.5f)) else Label(if (s.scanning) "Reading artwork" else "Nothing to copy", color = Muted, size = 20)
+            if (!s.access || !s.ready) Logo(Modifier.fillMaxWidth(0.8f).aspectRatio(5.5f))
+            else if (s.scanning) Reading(s)
+            else Label("Nothing to copy", color = Muted, size = 20)
         }
         return
     }
@@ -42,6 +46,24 @@ fun Showcase(s: UiState, modifier: Modifier = Modifier) {
                 Side(s.to, "has now", game.existing, Modifier.weight(1f))
             }
             Label(describe(game), color = s.to.color, bold = true, lines = 2)
+        }
+    }
+}
+
+/** Live counts, so a slow read never looks stuck. */
+@Composable
+fun Reading(s: UiState) {
+    Box(Modifier.fillMaxSize().padding(12.dp), Alignment.Center) {
+        Column(Modifier.widthIn(max = 440.dp), Arrangement.spacedBy(10.dp)) {
+            Label(if (s.reading) "Reading artwork" else "Matching games", size = 20, bold = true)
+            LinearProgressIndicator({ s.progress }, Modifier.fillMaxWidth(), MaterialTheme.colorScheme.primary, Raised)
+            (s.steps + listOfNotNull(s.matching)).forEach { step ->
+                Row(Modifier.fillMaxWidth()) {
+                    Label(step.label, Modifier.weight(1f), if (step.count > 0 || step.done) Ink else Muted)
+                    Label(if (step.done) (if (step.count > 0) "%,d  ✓".format(step.count) else "✓") else if (step.count > 0) "%,d".format(step.count) else "", color = if (step.done) Muted else Ink, bold = !step.done)
+                }
+            }
+            Label("Art is shown straight from its own folders. Nothing is copied until you choose to.", color = Muted, size = 12, lines = 3)
         }
     }
 }

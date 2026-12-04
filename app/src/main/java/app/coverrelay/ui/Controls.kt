@@ -121,7 +121,7 @@ private fun Games(s: UiState, vm: RelayViewModel, modifier: Modifier) {
     Column(modifier.fillMaxSize(), Arrangement.spacedBy(8.dp)) {
         val missing = listOf(s.from, s.to).firstOrNull { it !in s.roots }
         when {
-            s.scanning && s.plan.isEmpty() -> Empty("Reading artwork", "")
+            s.scanning && s.plan.isEmpty() -> Reading(s)
             missing != null -> Empty("${missing.label} wasn't found", "Choose its folder under Folders.")
             s.plan.isEmpty() -> Empty(
                 "Nothing to copy",
@@ -133,6 +133,10 @@ private fun Games(s: UiState, vm: RelayViewModel, modifier: Modifier) {
                 LazyRow(state = systems, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (s.scope == Scope.ALL) item { Choice("All ${s.plan.size}", s.system == null) { vm.setSystem(null) } }
                     items(s.systems.entries.toList(), key = { it.key }) { (name, n) -> Choice("$name $n", s.system == name) { vm.setSystem(name) } }
+                }
+                if (s.scanning) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                    Label(if (s.reading) "Checking for changes" else "Matching games", color = Muted, size = 12)
+                    LinearProgressIndicator({ s.progress }, Modifier.weight(1f), MaterialTheme.colorScheme.primary, Raised)
                 }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(s.visible, key = { it.id }) { GameRow(it, it in s.chosen, it.id == s.game?.id, s.to.color, vm) }

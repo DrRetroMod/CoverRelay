@@ -1,6 +1,7 @@
 package app.coverrelay.core
 
 import java.io.File
+import java.io.Serializable
 
 enum class FrontEnd(val label: String) { IISU("iiSU"), COCOON("Cocoon"), ESDE("ES-DE") }
 
@@ -9,7 +10,7 @@ enum class ArtKind(val label: String) {
 }
 
 /** Where a game's artwork lives: the system folder, any ROM subfolder, and the ROM name without extension. */
-data class Location(val system: String, val subfolder: String, val name: String)
+data class Location(val system: String, val subfolder: String, val name: String) : Serializable
 
 /**
  * One game's artwork in one front end.
@@ -20,11 +21,11 @@ data class GameArt(
     val art: Map<ArtKind, List<File>>,
     /** True for a folder that groups games rather than being one. */
     val isFolder: Boolean = false,
-) {
+) : Serializable {
     fun file(kind: ArtKind): File? = art[kind]?.firstOrNull()
 }
 
-data class Library(val frontEnd: FrontEnd, val root: File, val games: List<GameArt>) {
+data class Library(val frontEnd: FrontEnd, val root: File, val games: List<GameArt>) : Serializable {
     private val byLocation = games.associateBy { it.location }
     private val byName = games.groupBy { Systems.canonical(it.location.system) to it.location.name }
     val systems: List<String> = games.map { it.location.system }.distinct().sorted()

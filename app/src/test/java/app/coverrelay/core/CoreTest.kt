@@ -228,4 +228,21 @@ class CoreTest {
         File(volume, "Cocoon").mkdirs()
         assertEquals(File(volume, "Cocoon/downloaded_media"), Detect.root(FrontEnd.COCOON, listOf(volume)))
     }
+
+    @Test fun `what was read can be saved and used again`() {
+        val volume = temp.newFolder("saved")
+        put(volume, "Cocoon/downloaded_media/gc/icon/Zelda.png")
+        put(volume, "Roms/gc/Zelda.iso")
+        val root = File(volume, "Cocoon/downloaded_media")
+        val library = CocoonLayout.scan(root)
+        val file = File(temp.root, "snapshot")
+        assertNull(Snapshot.load(file))
+        Snapshot(mapOf(FrontEnd.COCOON to root), emptySet(), mapOf(FrontEnd.COCOON to library), RomIndex.scan(listOf(File(volume, "Roms")), library.systems)).save(file)
+        val loaded = Snapshot.load(file)!!
+        assertEquals(library.games, loaded.libraries.getValue(FrontEnd.COCOON).games)
+        assertEquals(1, loaded.roms.find("gc", "Zelda").size)
+        assertTrue(loaded.roms.lacks("gc", "Metroid"))
+        file.writeText("from another version")
+        assertNull(Snapshot.load(file))
+    }
 }

@@ -1,6 +1,8 @@
 package app.coverrelay.core
 
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.stream.Collectors
 
 private val imageExtensions = setOf("png", "jpg", "jpeg", "webp")
 private val syncConflict = Regex("\\.sync-conflict-\\d{8}-\\d{6}-[A-Z0-9]+")
@@ -10,8 +12,17 @@ private fun File.children(): List<File> = listFiles()?.filter { !it.name.startsW
 /** Cocoon's unfinished downloads, and extra heroes from older conversion scripts, which Cocoon doesn't read. */
 private val leftover = Regex("__(tmp|hero)_\\d+$")
 
-private fun File.isArtwork() = extension.lowercase() in imageExtensions &&
-    !syncConflict.containsMatchIn(name) && !leftover.containsMatchIn(nameWithoutExtension) && isFile && length() > 0
+private fun File.isImage() = extension.lowercase() in imageExtensions
+
+/** Asking Android about a file is slow, so [quick] goes by names alone and may include an empty file. */
+private fun File.isArtwork(quick: Boolean) = isImage() &&
+    !syncConflict.containsMatchIn(name) && !leftover.containsMatchIn(nameWithoutExtension) && (quick || length() > 0)
+
+/** Reads several folders at once. Most of the time goes on waiting for storage. */
+internal fun <T, R> List<T>.parallel(progress: Progress = Progress(), read: (T) -> R): List<R> {
+    progress.total = size
+    return parallelStream().map { item -> read(item).also { progress.finishedOne() } }.collect(Collectors.toList())
+}
 
 private fun List<File>.newestFirst() = sortedWith(compareByDescending<File> { it.lastModified() }.thenBy { it.name })
 
@@ -28,7 +39,18 @@ sealed class Layout(val frontEnd: FrontEnd) {
 
     /** Turns a folder the user (or auto-detect) picked into the folder holding the system folders. */
     abstract fun resolveRoot(picked: File): File?
-    abstract fun scan(root: File): Library
+    protected abstract fun systems(root: File): List<File>
+    protected abstract fun scanSystem(folder: File, quick: Boolean, progress: Progress): List<GameArt>
+
+    fun scan(root: File, progress: Progress = Progress()) =
+        Library(frontEnd, root, systems(root).parallel(progress) { scanSystem(it, quick = false, progress) }.flatten())
+
+    /** How many games have art. [soFar] hears the running total, from several threads. */
+    fun count(root: File, soFar: (Int) -> Unit): Int {
+        val total = AtomicInteger()
+        systems(root).parallel { folder -> soFar(total.addAndGet(scanSystem(folder, quick = true, Progress()).count { !it.isFolder })) }
+        return total.get()
+    }
 
     /** [extension] is lower case. */
     abstract fun target(root: File, location: Location, kind: ArtKind, extension: String): File
@@ -75,29 +97,32 @@ object IisuLayout : Layout(FrontEnd.IISU) {
         return if (picked.name == "iiSULauncher") options[1] else null
     }
 
-    override fun scan(root: File): Library {
+    override fun systems(root: File) = root.children().filter { it.isDirectory }
+
+    override fun scanSystem(folder: File, quick: Boolean, progress: Progress): List<GameArt> {
         val games = mutableListOf<GameArt>()
         fun visit(dir: File, system: String, subfolder: String, depth: Int) {
             val children = dir.children()
+            progress.read(children.size)
             val before = games.size
             if (depth < 4) {
                 val inner = if (depth == 0) "" else if (subfolder.isEmpty()) dir.name else "$subfolder/${dir.name}"
-                children.filter { it.isDirectory }.forEach { visit(it, system, inner, depth + 1) }
+                children.filter { !it.isImage() }.forEach { visit(it, system, inner, depth + 1) }
             }
             if (depth == 0) return
-            val art = artIn(children)
+            val art = artIn(children, quick)
             if (art.isEmpty()) return
             // A multi-disc game has its discs inside, named after it. Anything else with games inside is a grouping folder.
             val inside = games.drop(before)
             val isFolder = inside.isNotEmpty() && inside.none { it.location.name.startsWith(dir.name) }
             games += GameArt(Location(system, subfolder, dir.name), art, isFolder)
         }
-        root.children().filter { it.isDirectory }.forEach { visit(it, it.name, "", 0) }
-        return Library(frontEnd, root, games)
+        visit(folder, folder.name, "", 0)
+        return games
     }
 
-    private fun artIn(files: List<File>): Map<ArtKind, List<File>> {
-        val images = files.filter { it.isArtwork() }
+    private fun artIn(files: List<File>, quick: Boolean): Map<ArtKind, List<File>> {
+        val images = files.filter { it.isArtwork(quick) }
         return names.mapNotNull { (kind, pattern) ->
             // Numbered art: only the first in the sequence maps to the other front ends' single slot.
             images.mapNotNull { f -> pattern.matchEntire(f.nameWithoutExtension)?.let { f to (it.groupValues.getOrNull(1)?.toIntOrNull() ?: 0) } }
@@ -140,24 +165,26 @@ sealed class TypedLayout(frontEnd: FrontEnd, private val folders: Map<ArtKind, S
     /** Whether this media folder has this front end's own type folders in it. */
     fun owns(media: File) = media.children().any { system -> folders.values.any { File(system, it).isDirectory } }
 
-    override fun scan(root: File): Library {
+    override fun systems(root: File) = root.children().filter { isSystem(it.name) && it.isDirectory }
+
+    override fun scanSystem(folder: File, quick: Boolean, progress: Progress): List<GameArt> {
         val games = LinkedHashMap<Location, MutableMap<ArtKind, MutableList<File>>>()
-        root.children().filter { it.isDirectory && isSystem(it.name) }.forEach { system ->
-            folders.forEach { (kind, folder) ->
-                fun visit(dir: File, subfolder: String) {
-                    dir.children().forEach { f ->
-                        if (f.isArtwork()) {
-                            games.getOrPut(Location(system.name, subfolder, f.nameWithoutExtension)) { mutableMapOf() }
-                                .getOrPut(kind) { mutableListOf() } += f
-                        } else if (subfolders && f.isDirectory) {
-                            visit(f, if (subfolder.isEmpty()) f.name else "$subfolder/${f.name}")
-                        }
+        folders.forEach { (kind, type) ->
+            fun visit(dir: File, subfolder: String) {
+                val children = dir.children()
+                progress.read(children.size)
+                children.forEach { f ->
+                    if (f.isArtwork(quick)) {
+                        games.getOrPut(Location(folder.name, subfolder, f.nameWithoutExtension)) { mutableMapOf() }
+                            .getOrPut(kind) { mutableListOf() } += f
+                    } else if (subfolders && !f.isImage()) {
+                        visit(f, if (subfolder.isEmpty()) f.name else "$subfolder/${f.name}")
                     }
                 }
-                visit(File(system, folder), "")
             }
+            visit(File(folder, type), "")
         }
-        return Library(frontEnd, root, games.map { (at, art) -> GameArt(at, art.mapValues { it.value.newestFirst() }) })
+        return games.map { (at, art) -> GameArt(at, art.mapValues { it.value.newestFirst() }) }
     }
 
     override fun target(root: File, location: Location, kind: ArtKind, extension: String) =
