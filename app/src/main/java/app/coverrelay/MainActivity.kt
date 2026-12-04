@@ -2,9 +2,12 @@ package app.coverrelay
 
 import android.annotation.SuppressLint
 import android.app.Presentation
+import android.content.Intent
 import android.graphics.Color
 import android.hardware.display.DisplayManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Display
 import android.view.KeyEvent
 import android.view.ViewGroup
@@ -45,7 +48,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         setContent {
             val s by vm.state.collectAsStateWithLifecycle()
-            RelayTheme(s) { if (s.dual && s.controlsOnSecond) Showcase(s) else Controls(s, vm) }
+            RelayTheme(s) { if (s.dual && s.controlsOnSecond) Showcase(s) else Controls(s, vm, ::openAccessSetting) }
         }
         lifecycleScope.launch {
             vm.state.map { it.overlay is Overlay.Copying }.distinctUntilChanged().collect { copying ->
@@ -70,6 +73,12 @@ class MainActivity : ComponentActivity() {
         second?.dismiss()
         second = null
         super.onStop()
+    }
+
+    /** Opened from here, not the second screen, where our own window would cover it. */
+    private fun openAccessSetting() {
+        val app = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
+        runCatching { startActivity(app) }.onFailure { runCatching { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } }
     }
 
     private fun updateSecondScreen() {
@@ -113,7 +122,7 @@ class MainActivity : ComponentActivity() {
             val view = ComposeView(context).apply {
                 setContent {
                     val s by vm.state.collectAsStateWithLifecycle()
-                    RelayTheme(s) { if (s.controlsOnSecond) Controls(s, vm) else Showcase(s) }
+                    RelayTheme(s) { if (s.controlsOnSecond) Controls(s, vm, ::openAccessSetting) else Showcase(s) }
                 }
             }
             window!!.decorView.let {

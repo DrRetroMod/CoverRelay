@@ -208,4 +208,24 @@ class CoreTest {
         assertEquals(media, CocoonLayout.resolveRoot(media.parentFile!!))
         assertNull(CocoonLayout.resolveRoot(temp.newFolder("Music")))
     }
+
+    @Test fun `a hand-picked folder is checked before it's used`() {
+        val volume = temp.newFolder("picks")
+        put(volume, "ES-DE/downloaded_media/gc/covers/Zelda.png")
+        put(volume, "Mine/downloaded_media/gc/icon/Zelda.png")
+        val fresh = File(volume, "Fresh").apply { mkdirs() }
+        assertEquals(Pick.Belongs(FrontEnd.ESDE), CocoonLayout.check(File(volume, "ES-DE")))
+        assertEquals(Pick.Belongs(FrontEnd.COCOON), IisuLayout.check(File(volume, "Mine")))
+        assertEquals(Pick.Found(File(volume, "Mine/downloaded_media")), CocoonLayout.check(File(volume, "Mine")))
+        assertEquals(Pick.Empty(File(fresh, "downloaded_media")), CocoonLayout.check(fresh))
+        assertEquals(Pick.Wrong, IisuLayout.check(fresh))
+    }
+
+    @Test fun `finds artwork one folder further in, but prefers the top level`() {
+        val volume = temp.newFolder("nested")
+        put(volume, "Games/Cocoon/downloaded_media/gc/icon/Zelda.png")
+        assertEquals(File(volume, "Games/Cocoon/downloaded_media"), Detect.root(FrontEnd.COCOON, listOf(volume)))
+        File(volume, "Cocoon").mkdirs()
+        assertEquals(File(volume, "Cocoon/downloaded_media"), Detect.root(FrontEnd.COCOON, listOf(volume)))
+    }
 }

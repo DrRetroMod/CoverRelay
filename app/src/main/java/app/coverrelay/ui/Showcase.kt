@@ -25,7 +25,7 @@ fun Showcase(s: UiState, modifier: Modifier = Modifier) {
     val game = s.game
     if (game == null) {
         Box(modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
-            Label(if (!s.access) "CoverRelay needs file access" else if (s.scanning) "Reading artwork" else "Nothing to copy", color = Muted, size = 20)
+            if (!s.access || !s.ready) Logo(Modifier.width(360.dp).aspectRatio(5.5f)) else Label(if (s.scanning) "Reading artwork" else "Nothing to copy", color = Muted, size = 20)
         }
         return
     }

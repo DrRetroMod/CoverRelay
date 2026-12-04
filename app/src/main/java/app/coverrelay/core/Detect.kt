@@ -17,6 +17,9 @@ object Detect {
         return folders.filter { layout.owns(File(it, "downloaded_media")) }
             .maxByOrNull { f -> f.listFiles()?.maxOfOrNull { it.lastModified() } ?: 0 }?.let(layout::resolveRoot)
             ?: folders.firstOrNull { it.name.equals(layout.defaultFolder, ignoreCase = true) }?.let(layout::resolveRoot)
+            // Last, one level further in, such as Games/Cocoon. Last because it could be someone's backup.
+            ?: folders.filter { it.name != "Android" }.flatMap { it.listFiles()?.filter(File::isDirectory).orEmpty() }
+                .firstOrNull { layout.owns(File(it, "downloaded_media")) }?.let(layout::resolveRoot)
     }
 
     /** ES-DE can keep its media elsewhere, such as on the SD card. */

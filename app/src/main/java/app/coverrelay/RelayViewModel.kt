@@ -23,6 +23,7 @@ sealed interface Overlay {
     data object Compare : Overlay
     data object History : Overlay
     data class Browse(val frontEnd: FrontEnd, val dir: File?) : Overlay
+    data class StartHere(val frontEnd: FrontEnd, val dir: File, val root: File) : Overlay
 }
 
 /** How much one copy covers. Starts at one system, so a first try stays small. */
@@ -30,9 +31,15 @@ enum class Scope(val label: String) { GAME("One game"), SYSTEM("One system"), AL
 
 data class UiState(
     val access: Boolean = false,
+    /** False until the first-run setup is finished. */
+    val ready: Boolean = false,
     val from: FrontEnd = FrontEnd.IISU,
     val to: FrontEnd = FrontEnd.COCOON,
     val roots: Map<FrontEnd, File> = emptyMap(),
+    /** Front ends whose folder was chosen by hand. */
+    val picked: Set<FrontEnd> = emptySet(),
+    /** How many games have art in each front end. Only counted during setup. */
+    val counts: Map<FrontEnd, Int> = emptyMap(),
     val kinds: Set<ArtKind> = ArtKind.entries.toSet(),
     val replace: Boolean = false,
     val scanning: Boolean = false,
@@ -66,6 +73,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _state = MutableStateFlow(
         UiState(
+            ready = prefs.getBoolean("ready", false),
             from = saved("from", FrontEnd.IISU),
             to = saved("to", FrontEnd.COCOON),
             scope = Scope.entries.firstOrNull { it.name == prefs.getString("scope", null) } ?: Scope.SYSTEM,
@@ -89,23 +97,46 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(scanning = true) }
         scan = viewModelScope.launch {
             val s = _state.value
-            val (roots, plan) = withContext(Dispatchers.IO) {
-                val roots = FrontEnd.entries.mapNotNull { f ->
-                    val picked = prefs.getString("root_$f", null)?.let(::File)?.takeIf { it.exists() }
-                    (picked ?: storage.detect(f))?.let { f to it }
-                }.toMap()
+            val picked = withContext(Dispatchers.IO) { pickedRoots() }
+            val roots = withContext(Dispatchers.IO) {
+                FrontEnd.entries.mapNotNull { f -> (picked[f] ?: storage.detect(f))?.let { f to it } }.toMap()
+            }
+            if (!s.ready) {
+                _state.update { it.copy(roots = roots, picked = picked.keys, counts = it.counts.filterKeys { f -> it.roots[f] == roots[f] }) }
+                roots.forEach { (f, root) ->
+                    val n = withContext(Dispatchers.IO) { Layout.of(f).scan(root).games.count { !it.isFolder } }
+                    _state.update { it.copy(counts = it.counts + (f to n)) }
+                }
+                _state.update { it.copy(scanning = false) }
+                return@launch
+            }
+            val plan = withContext(Dispatchers.IO) {
                 val from = roots[s.from]
                 val to = roots[s.to]
-                roots to if (from == null || to == null) emptyList() else {
+                if (from == null || to == null) emptyList() else {
                     val source = Layout.of(s.from).scan(from)
                     val target = Layout.of(s.to).scan(to)
                     Planner.plan(source, target, RomIndex.scan(storage.romRoots(), source.systems + target.systems), s.kinds, s.replace)
                 }
             }
             if (isActive) _state.update {
-                it.copy(roots = roots, plan = plan, scanning = false)
+                it.copy(roots = roots, picked = picked.keys, plan = plan, scanning = false)
             }
         }
+    }
+
+    /** A chosen folder may not exist until the first copy, but what it sits in must: the SD card could be out. */
+    private fun pickedRoots(): Map<FrontEnd, File> = FrontEnd.entries.mapNotNull { f ->
+        prefs.getString("root_$f", null)?.let(::File)?.takeIf { it.exists() || it.parentFile?.exists() == true }?.let { f to it }
+    }.toMap()
+
+    fun finishSetup() {
+        prefs.edit().putBoolean("ready", true).apply()
+        val s = _state.value
+        _state.update { it.copy(ready = true) }
+        // Start from a pair that's really here, going from the one with the most art.
+        val found = s.roots.keys.sortedByDescending { s.counts[it] ?: 0 }
+        if (found.size >= 2 && !found.containsAll(listOf(s.from, s.to))) setRoute(found[0], found[1]) else rescan()
     }
 
     private fun setRoute(from: FrontEnd, to: FrontEnd) {
@@ -162,12 +193,17 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
         else dir.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.sortedBy { it.name.lowercase() }.orEmpty()
 
     fun pick(frontEnd: FrontEnd, dir: File) {
-        val root = Layout.of(frontEnd).resolveRoot(dir)
-        if (root == null) {
-            show(Overlay.Message("That isn't ${frontEnd.label}'s artwork", "${dir.name} has no ${frontEnd.label} artwork folders in it. Pick ${frontEnd.label}'s own data folder."))
-            return
+        when (val pick = Layout.of(frontEnd).check(dir)) {
+            is Pick.Found -> useRoot(frontEnd, pick.root)
+            is Pick.Empty -> show(Overlay.StartHere(frontEnd, dir, pick.root))
+            is Pick.Belongs -> show(Overlay.Message("That's ${pick.frontEnd.label}'s artwork", "${frontEnd.label} arranges its art differently. Choose ${frontEnd.label}'s own folder."))
+            Pick.Wrong -> show(Overlay.Message("That isn't ${frontEnd.label}'s artwork", "${dir.name} has no ${frontEnd.label} artwork folders in it. Choose ${frontEnd.label}'s own folder."))
         }
-        prefs.edit().putString("root_$frontEnd", root.path).apply()
+    }
+
+    /** Null goes back to finding it automatically. */
+    fun useRoot(frontEnd: FrontEnd, root: File?) {
+        prefs.edit().putString("root_$frontEnd", root?.path).apply()
         show(null)
         rescan()
     }

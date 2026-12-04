@@ -11,7 +11,8 @@ Copies your game artwork between **iiSU**, **Cocoon** and **ES-DE** on Android h
   <img src="docs/dual-screen.webp" width="720" alt="CoverRelay on two screens. The top screen compares a game's art in iiSU and Cocoon. The bottom screen has the controls and the list of games.">
 </p>
 
-> **Early version.** Tested in an Android emulator with a real artwork library, but not yet on a handheld. Start with one game.
+> [!WARNING]
+> **This is an early alpha.** It's been tested in an Android emulator with a copy of a real artwork library, but not yet on a handheld. Back up any artwork you care about, and start with one game.
 
 ## What it does
 
@@ -44,8 +45,9 @@ On dual-screen handhelds like the AYN Thor, the comparison stays on the top scre
 
 Needs Android 11 or later.
 
-1. Copy the CoverRelay APK to your device and open it. There's no download yet, so [build it](#build) first.
+1. Download the APK from [Releases](https://github.com/DrRetroMod/CoverRelay/releases) on your device and open it.
 2. Turn on **All files access** when it asks. Front ends keep their art in their own folders, and this lets CoverRelay reach them.
+3. CoverRelay finds your artwork and shows what it found. If a folder is wrong or missing, select it and choose the right one.
 
 ## Your first copy
 
@@ -79,7 +81,7 @@ If it doesn't look right, choose **Undo**, or **Undo a past copy** later.
 | Screenshot | `slide_1` | `screenshot_gameplay/` | `screenshots/` |
 | Title screen | – | `screenshot_title/` | `titlescreens/` |
 
-CoverRelay finds each front end's folder itself. If it can't, choose it under **Folders**.
+CoverRelay finds each front end's folder itself. You can change it later under **Folders**.
 
 Front ends don't always agree on system names. Cocoon files `megadrive` under `genesis` and `sfc` under `snes`, for example, and CoverRelay translates them. The full list is in [`Systems.kt`](app/src/main/java/app/coverrelay/core/Systems.kt).
 

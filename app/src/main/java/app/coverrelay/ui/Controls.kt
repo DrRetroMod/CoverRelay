@@ -1,8 +1,5 @@
 package app.coverrelay.ui
 
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -26,9 +23,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
@@ -38,10 +32,10 @@ import app.coverrelay.core.FrontEnd
 import app.coverrelay.core.GamePlan
 
 @Composable
-fun Controls(s: UiState, vm: RelayViewModel) {
-    if (!s.access) { Access(); return }
+fun Controls(s: UiState, vm: RelayViewModel, openAccessSetting: () -> Unit) {
+    if (!s.access) { Access(s.dual, openAccessSetting); return }
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-        CompositionLocalProvider(LocalReachable provides (s.overlay == null)) { Column(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalReachable provides (s.overlay == null)) { if (!s.ready) Folders(s, vm) else Column(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.weight(1f)) {
                 if (maxWidth >= 700.dp) {
                     Row(Modifier.fillMaxSize().padding(16.dp, 12.dp), Arrangement.spacedBy(16.dp)) {
@@ -69,20 +63,6 @@ fun Controls(s: UiState, vm: RelayViewModel) {
             )
         } }
         s.overlay?.let { Overlays(it, s, vm) }
-    }
-}
-
-@Composable
-private fun Access() {
-    val context = LocalContext.current
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp), Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {
-        Label("Let CoverRelay reach your artwork", size = 24, bold = true, lines = 2)
-        Label("Your front ends keep artwork in their own folders. Android needs you to turn on All files access so CoverRelay can copy between them. It has no internet access.", Modifier.widthIn(max = 520.dp), Muted, 15, lines = 6)
-        Action("Open the setting") {
-            context.startActivity(
-                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        }
     }
 }
 
@@ -203,13 +183,7 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
         Box(Modifier.fillMaxSize().background(Ground).clickable { vm.back() }) { Showcase(s) }
         return
     }
-    val first = remember(overlay::class) { FocusRequester() }
-    val input = LocalInputModeManager.current
-    LaunchedEffect(overlay::class) {
-        // After a touch nothing can hold focus until the input mode changes, and A would do nothing.
-        input.requestInputMode(InputMode.Keyboard)
-        runCatching { first.requestFocus() }
-    }
+    val first = firstFocus(overlay::class)
     Box(Modifier.fillMaxSize().background(Color(0xE612171A)).clickable(enabled = false) {}.padding(16.dp), Alignment.Center) {
         // Keeps the D-pad inside the dialog.
         Column(Modifier.focusProperties { exit = { FocusRequester.Cancel } }.focusGroup().widthIn(max = 520.dp).clip(Soft).background(Panel).padding(20.dp), Arrangement.spacedBy(14.dp)) {
@@ -264,8 +238,17 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (overlay.dir == null && overlay.frontEnd in s.picked) Action("Find it for me") { vm.useRoot(overlay.frontEnd, null) }
                         overlay.dir?.let { Action("Use this folder") { vm.pick(overlay.frontEnd, it) } }
                         Action("Back", Modifier.focusRequester(first), primary = false) { vm.back() }
+                    }
+                }
+                is Overlay.StartHere -> {
+                    Label("No ${overlay.frontEnd.label} art here yet", size = 20, bold = true, lines = 2)
+                    Label("If ${overlay.dir.name} is the folder ${overlay.frontEnd.label} uses, CoverRelay can put its art here.", color = Muted, lines = 4)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Action("Use it") { vm.useRoot(overlay.frontEnd, overlay.root) }
+                        Action("Choose another", Modifier.focusRequester(first), primary = false) { vm.show(Overlay.Browse(overlay.frontEnd, overlay.dir)) }
                     }
                 }
                 Overlay.Compare -> Unit

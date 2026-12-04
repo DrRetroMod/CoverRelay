@@ -15,6 +15,13 @@ private fun File.isArtwork() = extension.lowercase() in imageExtensions &&
 
 private fun List<File>.newestFirst() = sortedWith(compareByDescending<File> { it.lastModified() }.thenBy { it.name })
 
+sealed interface Pick {
+    data class Found(val root: File) : Pick
+    data class Empty(val root: File) : Pick
+    data class Belongs(val frontEnd: FrontEnd) : Pick
+    data object Wrong : Pick
+}
+
 /** How one front end arranges artwork on disk. */
 sealed class Layout(val frontEnd: FrontEnd) {
     abstract val kinds: Set<ArtKind>
@@ -25,6 +32,20 @@ sealed class Layout(val frontEnd: FrontEnd) {
 
     /** [extension] is lower case. */
     abstract fun target(root: File, location: Location, kind: ArtKind, extension: String): File
+
+    /** What picking [picked] by hand means. */
+    fun check(picked: File): Pick {
+        val root = resolveRoot(picked)
+        val media = root ?: File(picked, "downloaded_media").takeIf { it.isDirectory } ?: picked
+        val other = listOf(CocoonLayout, EsdeLayout).firstOrNull { it != this && it.owns(media) }
+        return when {
+            other != null && (this as? TypedLayout)?.owns(media) != true -> Pick.Belongs(other.frontEnd)
+            root != null -> Pick.Found(root)
+            // Cocoon and ES-DE let people name this folder, and it stays empty until there's art.
+            this is TypedLayout -> Pick.Empty(File(picked, "downloaded_media"))
+            else -> Pick.Wrong
+        }
+    }
 
     companion object {
         fun of(frontEnd: FrontEnd): Layout = when (frontEnd) {

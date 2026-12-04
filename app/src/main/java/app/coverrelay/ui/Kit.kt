@@ -5,20 +5,24 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,6 +35,8 @@ val Ground = Color(0xFF12171A)
 val Panel = Color(0xFF1C2327)
 val Raised = Color(0xFF2A3338)
 val Ink = Color(0xFFF1F3EE)
+/** The logo's red, used until there's a destination to take a colour from. */
+val Brand = Color(0xFFE5432D)
 val Muted = Color(0xFFA3AFB3)
 val Soft = RoundedCornerShape(10.dp)
 
@@ -44,7 +50,7 @@ val FrontEnd.color: Color
 
 @Composable
 fun RelayTheme(s: UiState, content: @Composable () -> Unit) {
-    MaterialTheme(darkColorScheme(primary = s.to.color, onPrimary = Ground, background = Ground, surface = Panel, onSurface = Ink)) {
+    MaterialTheme(darkColorScheme(primary = if (s.access && s.ready) s.to.color else Brand, onPrimary = Ground, background = Ground, surface = Panel, onSurface = Ink)) {
         Surface(Modifier.fillMaxSize(), color = Ground, contentColor = Ink, content = content)
     }
 }
@@ -60,10 +66,24 @@ val LocalReachable = compositionLocalOf { true }
 /** Clickable with a focus ring that reads at arm's length on a handheld. */
 fun Modifier.press(shape: Shape = Soft, enabled: Boolean = true, role: Role = Role.Button, onClick: () -> Unit) = composed {
     val source = remember { MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
-    clip(shape)
+    var focused by remember { mutableStateOf(false) }
+    onFocusChanged { focused = it.isFocused }.clip(shape)
         .then(if (focused) Modifier.border(3.dp, Ink, shape) else Modifier)
         .clickable(source, LocalIndication.current, enabled && LocalReachable.current, role = role, onClick = onClick)
+}
+
+/** Puts the gamepad on one control as soon as a screen or dialog opens. */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun firstFocus(key: Any): FocusRequester {
+    val first = remember(key) { FocusRequester() }
+    val input = LocalInputModeManager.current
+    LaunchedEffect(key) {
+        // After a touch nothing can hold focus until the input mode changes, and A would do nothing.
+        input.requestInputMode(InputMode.Keyboard)
+        runCatching { first.requestFocus() }
+    }
+    return first
 }
 
 @Composable
