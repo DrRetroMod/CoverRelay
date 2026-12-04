@@ -82,6 +82,8 @@ data class UiState(
     val focused: String? = null,
     /** The game and system to go back to once a new From or To has been matched. */
     val place: Place? = null,
+    /** Save PNGs as .png in Cocoon, even over a .jpg. It can't show them until a backup is restored. */
+    val keepPng: Boolean = false,
     val overlay: Overlay? = null,
     val dual: Boolean = false,
     /** Whether there is a second screen, and whether to use it. */
@@ -155,6 +157,9 @@ data class UiState(
         val kinds = picks[game.id] ?: return emptyList()
         return game.options.filter { it.kind in kinds }.map { item -> choice(game, item.kind)?.let(item::from) ?: item }
     }
+
+    /** What to copy for this game, once it's settled what happens to PNGs. */
+    fun toCopy(game: GamePlan) = ticked(game).map { if (keepPng && it.hidesPng) it.copy(anyType = true) else it }
 
     private fun choice(game: GamePlan, kind: ArtKind) = choices[game.id]?.get(kind)?.takeIf { it in game.source.series[kind].orEmpty() }
 
@@ -341,6 +346,8 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleImage(game: GamePlan, kind: ArtKind) = _state.update { it.toggleImage(game, kind) }
     /** Ticks or unticks these kinds for every game on screen, asking first if that could replace art. */
     fun toggle(kinds: Set<ArtKind>) = _state.update { s -> s.toggle(kinds) ?: s.copy(overlay = Overlay.Select(kinds)) }
+    /** Unticks everything, in every system. */
+    fun clear() = _state.update { it.copy(picks = emptyMap()) }
     fun toggleAll() = toggle(_state.value.availableKinds.toSet())
 
     fun select(kinds: Set<ArtKind>, images: Map<String, Set<ArtKind>>) = _state.update { it.select(kinds, images).copy(overlay = null) }
@@ -362,7 +369,8 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun show(overlay: Overlay?) = _state.update { it.copy(overlay = overlay) }
-    fun askToCopy() { if (_state.value.run { items.isNotEmpty() && overlay == null && !scanning }) show(Overlay.Confirm) }
+    fun askToCopy() { if (_state.value.run { items.isNotEmpty() && overlay == null && !scanning }) _state.update { it.copy(overlay = Overlay.Confirm, keepPng = false) } }
+    fun setKeepPng(keep: Boolean) = _state.update { it.copy(keepPng = keep) }
 
     /** Returns false when there was nothing to close. */
     fun back(): Boolean {
@@ -400,7 +408,9 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
 
     fun startCopy() {
         val s = _state.value
-        val items = s.items
+        val games = s.chosen.flatMap { game -> s.toCopy(game).map { it to game } }.toMap()
+        val items = games.keys.toList()
+        val pngs = if (s.keepPng) s.items.count { it.hidesPng } else 0
         if (copy?.isActive == true || items.isEmpty()) return
         stopRequested = false
         show(Overlay.Copying(0, items.size))
@@ -409,8 +419,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
             val message = withContext(Dispatchers.IO) {
                 val needed = items.sumOf { it.source.length() }
                 val free = s.roots.getValue(s.to).let { r -> generateSequence(r) { it.parentFile }.first { it.exists() } }.usableSpace
-                val games = s.chosen.flatMap { game -> s.ticked(game).map { it to game } }.toMap()
-                val already = { item: CopyItem -> games[item]?.has(item.kind, item.source, twins) == true }
+                val already = { item: CopyItem -> games[item]?.has(item.kind, item.source, twins, item.anyType) == true }
                 if (needed > free - 200_000_000 && items.filterNot { it.replaces.isNotEmpty() && already(it) }.sumOf { it.source.length() } > free - 200_000_000) {
                     return@withContext Overlay.Message("Not enough space", "This copy needs ${size(needed)} and only ${size(free)} is free. Choose fewer systems or images.")
                 }
@@ -426,7 +435,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
                 }.orEmpty()
                 val skipped = if (result.skipped > 0) "${images(result.skipped)} skipped, because ${s.to.label} already has the same art." else ""
                 if (result.copied == 0 && result.skipped > 0) Overlay.Message("Nothing needed copying", skipped + failed)
-                else Overlay.Message("${images(result.copied)} copied to ${s.to.label}", listOf(nextStep(s.to), skipped).filter { it.isNotEmpty() }.joinToString("\n\n") + failed, result.run, cocoon = s.to == FrontEnd.COCOON && result.copied > 0)
+                else Overlay.Message("${images(result.copied)} copied to ${s.to.label}", listOf(if (pngs > 0) "Cocoon can't show the new PNGs until you restore a backup. Choose Art not showing for the steps." else nextStep(s.to), skipped).filter { it.isNotEmpty() }.joinToString("\n\n") + failed, result.run, cocoon = s.to == FrontEnd.COCOON && result.copied > 0)
             }
             show(message)
             measureBackups()
@@ -461,7 +470,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
                 if (it.games == 0) Overlay.Message("Nothing to add", "Cocoon already lists all the art in its folder. If you've just copied some, make a new backup in Cocoon and try again.")
                 else Overlay.Message(
                     "Backup ready", "It adds ${images(it.images)} for ${if (it.games == 1) "1 game" else "${it.games} games"}.\n\n" +
-                        "Now restore it in Cocoon: Settings, Library & Data, Backup. Choose the newest one, and only Game data.",
+                        "Last step: in Cocoon, open Settings, Library & Data, Backup. Restore the newest one, with only Game data chosen.",
                 )
             }, { Overlay.Message("The backup wasn't made", it.message ?: "Unknown error") }))
         }

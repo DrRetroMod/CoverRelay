@@ -46,10 +46,18 @@ data class CopyItem(
     val kind: ArtKind, val source: File, val target: File, val replaces: List<File>,
     val keepAs: List<File> = emptyList(), val anyType: Boolean = false,
 ) {
+    /** A PNG that has to take a JPG's name. */
+    val hidesPng get() = !anyType && source.copyExtension() == "png" && replaces.any { it.copyExtension() != "png" }
     val targets get() = if (anyType) listOf(target) else replaces.ifEmpty { listOf(target) }
     fun from(other: File) =
         copy(source = other, target = if (anyType || replaces.isEmpty()) File(target.path.removeSuffix(target.extension) + other.copyExtension()) else target)
 }
+
+/** What the image really is. Cocoon keeps see-through art as a PNG even when it's called .jpg. */
+fun File.trueExtension() = runCatching { imageType() }.getOrNull() ?: copyExtension()
+
+/** Named after what the image really is, unless it has to keep the name of the art it replaces. Reads the image, so it waits until copying. */
+fun CopyItem.named() = if (anyType || replaces.isEmpty()) copy(target = File(target.parentFile, "${target.nameWithoutExtension}.${source.trueExtension()}")) else this
 
 fun File.copyExtension() = extension.lowercase().let { if (it == "jpeg") "jpg" else it }
 
@@ -68,10 +76,11 @@ data class GamePlan(
      * Whether this picture is already there, so copying it would change nothing. Where any type would do, a .jpg
      * never counts as the same as a .png, and a .jpeg never counts, because ES-DE doesn't read those.
      */
-    fun has(kind: ArtKind, source: File, twins: Twins): Boolean {
-        existing?.series?.get(kind)?.let { series -> return series.any { twins.same(source, it) } }
-        val anyType = options.any { it.kind == kind && it.anyType }
-        fun File.willDo() = !anyType || extension.lowercase().let { it == "png" || (it != "jpeg" && source.copyExtension() != "png") }
+    fun has(kind: ArtKind, source: File, twins: Twins, anyType: Boolean = options.any { it.kind == kind && it.anyType }): Boolean {
+        val type = if (anyType) source.trueExtension() else ""
+        fun File.willDo() = !anyType || extension.lowercase().let { it == "png" || (it != "jpeg" && type != "png") }
+        // Only the first of several is replaced, so one further along counts whatever its type.
+        existing?.series?.get(kind)?.let { series -> return series.withIndex().any { (n, file) -> (n > 0 || file.willDo()) && twins.same(source, file) } }
         val now = existing?.art?.get(kind).orEmpty()
         return now.isNotEmpty() && now.all { it.willDo() && twins.same(source, it) }
     }

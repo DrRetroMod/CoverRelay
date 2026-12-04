@@ -86,6 +86,8 @@ sealed class Layout(val frontEnd: FrontEnd) {
 
 /** <root>/<system>/<subfolder>/<rom>/icon.png, title.png, hero_1.png, slide_1.png */
 object IisuLayout : Layout(FrontEnd.IISU) {
+    override val anyType = true
+
     private val names = mapOf(
         ArtKind.ICON to Regex("icon"),
         ArtKind.LOGO to Regex("title"),

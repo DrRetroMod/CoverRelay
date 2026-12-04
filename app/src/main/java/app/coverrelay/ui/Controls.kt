@@ -27,6 +27,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import app.coverrelay.*
 import app.coverrelay.core.ArtKind
 import app.coverrelay.core.FrontEnd
@@ -166,7 +169,18 @@ private val ArtKind.short get() = when (this) { ArtKind.SCREENSHOT -> "Shot"; Ar
 @Composable
 private fun Headings(s: UiState, vm: RelayViewModel, narrow: Boolean) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-        if (!narrow) Label(if (s.reading) "Checking for changes" else if (s.visible.size == 1) "1 game" else "%,d games".format(s.visible.size), Modifier.weight(1f), Muted, 12)
+        val focus = LocalFocusManager.current
+        // Covers every system, as what's ticked in the others isn't on screen.
+        val clear: @Composable (Modifier) -> Unit = { modifier ->
+            Box(
+                // It goes once it's pressed, so the gamepad moves off it first.
+                modifier.height(34.dp).press { focus.moveFocus(if (narrow) FocusDirection.Left else FocusDirection.Right); vm.clear() }
+                    .background(Raised).padding(horizontal = 12.dp),
+                Alignment.Center,
+            ) { Label(if (narrow) "Clear" else "Clear selection", bold = true) }
+        }
+        if (!narrow && s.items.isNotEmpty()) Box(Modifier.weight(1f)) { clear(Modifier) }
+        else if (!narrow) Label(if (s.reading) "Checking for changes" else if (s.visible.size == 1) "1 game" else "%,d games".format(s.visible.size), Modifier.weight(1f), Muted, 12)
         s.availableKinds.forEach { kind ->
             val all = s.columns[kind]
             Box(
@@ -175,6 +189,7 @@ private fun Headings(s: UiState, vm: RelayViewModel, narrow: Boolean) {
                 Alignment.Center,
             ) { Label(kind.short, color = if (all == true) Ground else Ink, size = 12, bold = true) }
         }
+        if (narrow && s.items.isNotEmpty()) clear(Modifier)
     }
 }
 
@@ -283,6 +298,12 @@ private fun Select(overlay: Overlay.Select, s: UiState, vm: RelayViewModel, firs
     Action("Cancel", primary = false) { vm.back() }
 }
 
+@Composable
+private fun Step(n: Int, text: String) = Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Box(Modifier.size(28.dp).background(MaterialTheme.colorScheme.primary, CircleShape), Alignment.Center) { Label("$n", color = Ground, size = 16, bold = true) }
+    Label(text, Modifier.weight(1f), size = 18, lines = 4)
+}
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
@@ -344,6 +365,18 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                     Label((if (s.chosen.size == 1) "For ${s.chosen[0].target.name}." else "For ${s.chosen.size} games in ${if (systems.size > 4) "${systems.size} systems" else systems.joinToString(", ")}.") +
                         if (replacing + kept == 0) " Nothing already in ${s.to.label} will change." else "", color = Muted, lines = 4)
                     if (kept > 0) Label("$kept will go in front of images ${s.to.label} already has, which stay.", color = Muted, lines = 3)
+                    val pngs = s.items.count { it.hidesPng }
+                    if (pngs > 0) {
+                        Label("${if (pngs == 1) "1 PNG replaces a JPG" else "$pngs PNGs replace JPGs"} in Cocoon, which looks for the .jpg name.", lines = 3)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Choice("Use .jpg names", !s.keepPng, Modifier.weight(1f)) { vm.setKeepPng(false) }
+                            Choice("Save as .png", s.keepPng, Modifier.weight(1f)) { vm.setKeepPng(true) }
+                        }
+                        Label(
+                            if (s.keepPng) "Best quality, but Cocoon won't show them until you restore a backup. You'll get the steps after copying."
+                            else "Shows in Cocoon right away. Transparent images stay PNGs inside, and the rest become JPGs.", color = Muted, lines = 4,
+                        )
+                    }
                     if (replacing > 0) Warning("$replacing will replace art ${s.to.label} already has, unless it's the same. The old files are backed up, so you can undo this.")
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Action("Copy", Modifier.focusRequester(first)) { vm.startCopy() }
@@ -358,7 +391,7 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                 }
                 is Overlay.Message -> {
                     Label(overlay.title, size = 20, bold = true, lines = 3)
-                    Label(overlay.body, color = Muted, lines = 8)
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { Label(overlay.body, size = 18, lines = 20) }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Action("Done", Modifier.focusRequester(first)) { vm.back() }
                         overlay.undo?.let { Action("Undo", primary = false) { vm.undo(it) } }
@@ -366,12 +399,14 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                     }
                 }
                 is Overlay.CocoonArt -> {
-                    Label("Art not showing in Cocoon?", size = 20, bold = true, lines = 2)
-                    Label("Cocoon ignores new art for games you haven't scraped in it. Restoring a backup adds it.", color = Muted, lines = 3)
-                    Label("1. In Cocoon, go to Settings, Library & Data, Backup, and back up Game data.", lines = 3)
-                    Label("2. Come back here and choose Add art.", lines = 2)
-                    Label("3. In Cocoon, restore the newest backup.", lines = 2)
-                    Label(overlay.made?.let { "Cocoon's last backup: $it" } ?: "Cocoon hasn't made a backup yet.", color = Muted, lines = 2)
+                    Label("Art not showing in Cocoon?", size = 22, bold = true, lines = 2)
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+                        Label("Games you haven't scraped in Cocoon need this:", color = Muted, size = 16, lines = 3)
+                        Step(1, "In Cocoon, open Settings, Library & Data, Backup. Back up Game data.")
+                        Step(2, "Come back here and choose Add art.")
+                        Step(3, "In Cocoon, restore the newest backup.")
+                        Label(overlay.made?.let { "Last backup: $it" } ?: "No backup yet. Start with step 1.", color = Muted, size = 16, lines = 2)
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (overlay.made != null) Action("Add art", Modifier.focusRequester(first)) { vm.addCocoonArt() }
                         Action("Close", Modifier.focusOn(first.takeIf { overlay.made == null }), primary = overlay.made == null) { vm.back() }

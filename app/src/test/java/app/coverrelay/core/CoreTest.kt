@@ -165,7 +165,7 @@ class CoreTest {
         assertTrue(copier.runs().isEmpty())
     }
 
-    @Test fun `replaced art keeps its filename and type, except in ES-DE`() {
+    @Test fun `replaced art keeps its filename and type only in Cocoon`() {
         val twins = Twins(File(temp.root, "converted"))
         val copier = Copier(backups, twins) { source, target, type -> target.writeText("$type of ${source.readText()}") }
         fun roots(f: FrontEnd) = mapOf(FrontEnd.IISU to iisu, FrontEnd.COCOON to cocoon, FrontEnd.ESDE to esde).getValue(f)
@@ -178,8 +178,8 @@ class CoreTest {
             put(roots(to), path(to, "A", b), "old")
             val replace = { Planner.plan(Layout.of(from).scan(roots(from)), Layout.of(to).scan(roots(to)), RomIndex.EMPTY).replacing(twins).flatMap { it.items } }
             assertEquals(1, copier.run(replace(), "test").copied)
-            val same = a == b || b == "jpeg" || to == FrontEnd.ESDE
-            val now = path(to, "A", if (to == FrontEnd.ESDE) a else b)
+            val same = a == b || b == "jpeg" || to != FrontEnd.COCOON
+            val now = path(to, "A", if (to != FrontEnd.COCOON) a else b)
             assertEquals(mapOf(now to (if (same) "" else "$b of ") + "new art $from$to$a$b"), tree(roots(to)))
             // A converted image still counts as the same art, even after a restart.
             assertTrue(replace().isEmpty())
@@ -198,6 +198,49 @@ class CoreTest {
         assertEquals(1, copier.run(replace(), "test").copied)
         assertEquals(mapOf("switch/covers/A.png" to "the png"), tree(esde))
         assertTrue(replace().isEmpty())
+    }
+
+    @Test fun `a hero made into a jpg is replaced by its png in iiSU`() {
+        val twins = Twins()
+        val source = put(esde, "switch/fanart/A.png", "the png")
+        twins.remember(source, put(iisu, "switch/A/hero_1.jpg", "made by an earlier version"))
+        put(iisu, "switch/A/hero_2.png", "another")
+        val replace = { Planner.plan(Layout.of(FrontEnd.ESDE).scan(esde), Layout.of(FrontEnd.IISU).scan(iisu), RomIndex.EMPTY).replacing(twins).flatMap { it.items } }
+        assertEquals(1, Copier(backups, twins).run(replace(), "test").copied)
+        assertEquals(mapOf("switch/A/hero_1.png" to "the png", "switch/A/hero_2.png" to "another"), tree(iisu))
+        assertTrue(replace().isEmpty())
+    }
+
+    @Test fun `a png can replace a jpg in Cocoon under its own type`() {
+        val twins = Twins()
+        val source = put(iisu, "gc/A/icon.png", "the png")
+        twins.remember(source, put(cocoon, "gc/icon/A.jpg", "made from it"))
+        val game = plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon).single()
+        val s = UiState(games = listOf(game), picks = mapOf(game.id to setOf(ArtKind.ICON)))
+        assertFalse(s.toCopy(game).single().anyType)
+        assertTrue(game.has(ArtKind.ICON, source, twins))
+        val item = s.copy(keepPng = true).toCopy(game).single()
+        assertFalse(game.has(item.kind, item.source, twins, item.anyType))
+        val copier = Copier(backups, twins)
+        copier.run(listOf(item), "test")
+        assertEquals(mapOf("gc/icon/A.png" to "the png"), tree(cocoon))
+        copier.undo(copier.runs().first())
+        assertEquals(mapOf("gc/icon/A.jpg" to "made from it"), tree(cocoon))
+    }
+
+    @Test fun `a png called jpg in Cocoon gets its own type back`() {
+        val png = "\u0089PNG and enough bytes to tell".toByteArray(Charsets.ISO_8859_1)
+        put(cocoon, "switch/logo/A.jpg").writeBytes(png)
+        put(cocoon, "switch/icon/A.jpg").writeBytes(png)
+        // Copied by an earlier version, still with the wrong name.
+        put(esde, "switch/covers/A.jpg").writeBytes(png)
+        for ((to, root, names) in listOf(Triple(FrontEnd.ESDE, esde, setOf("switch/covers/A.png", "switch/marquees/A.png")), Triple(FrontEnd.IISU, iisu, setOf("switch/A/icon.png", "switch/A/title.png")))) {
+            val replace = { plan(FrontEnd.COCOON, cocoon, to, root, replace = true) }
+            assertEquals(2, replace().copy().copied)
+            assertEquals(names, tree(root).keys)
+            assertTrue(names.all { File(root, it).readBytes().contentEquals(png) })
+            assertTrue(replace().flatMap { it.items }.isEmpty())
+        }
     }
 
     @Test fun `every mix of image types into ES-DE`() {
@@ -487,7 +530,7 @@ class CoreTest {
         val before = tree(iisu)
         val run = plan(FrontEnd.COCOON, cocoon, FrontEnd.IISU, iisu, replace = true).copy()
         assertEquals(
-            mapOf("gba/A/hero_1.png" to "new hero", "gba/A/hero_2.jpg" to "old hero_2.jpg", "gba/A/hero_3.png" to "old hero_1.png", "gba/A/icon.png" to "new icon"),
+            mapOf("gba/A/hero_1.jpg" to "new hero", "gba/A/hero_2.jpg" to "old hero_2.jpg", "gba/A/hero_3.png" to "old hero_1.png", "gba/A/icon.png" to "new icon"),
             tree(iisu),
         )
         // It's there now, so a second run has nothing to do.

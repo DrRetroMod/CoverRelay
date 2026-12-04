@@ -12,15 +12,16 @@ Copies your game artwork between **iiSU**, **Cocoon** and **ES-DE** on Android h
 </p>
 
 > [!WARNING]
-> **This is an early alpha.** It's been tested in an Android emulator with a copy of a real artwork library, but not yet on a handheld. Back up any artwork you care about, and start with one game.
+> **This is an early alpha.** It's had little testing on real handhelds so far. Back up any artwork you care about, and start with one game.
 
 ## What it does
 
 - **Copies icons, logos, heroes, screenshots and title screens** for games that have the same ROM filename.
 - **Copies as much as you choose:** one image, a game, every icon in a system, or everything. Nothing is selected until you pick it.
 - **Shows every game, or only the ones with something to copy.**
+- **Adds art to games you haven't scraped in Cocoon**, with [one extra step](#art-not-showing-in-cocoon).
 - **Leaves existing art alone** unless you choose to replace it.
-- **Keeps filenames and types when it replaces art.** Cocoon looks for the exact file it knows, so a PNG replacing a JPG is converted to a JPG. iiSU is treated the same way. ES-DE takes any type, so nothing is converted there.
+- **Keeps images as they are**, except where a PNG replaces a JPG in Cocoon. [You choose what happens there](#pngs-replacing-jpgs-in-cocoon).
 - **Notices changes made outside the app.** It checks your artwork each time you open it or come back to it.
 - **Can undo any copy.** Files it replaces are backed up first, in `CoverRelay/backups` on internal storage.
 - **Works with a gamepad or touch**, on one screen or two.
@@ -39,7 +40,7 @@ If the other front end already has some of that art, CoverRelay asks whether to 
   <img src="docs/select.webp" width="480" alt="A choice between adding only the missing icons and replacing all icons in a system.">
 </p>
 
-The middle button at the top switches system, and includes **All systems**. What you've selected in one system stays selected when you switch to another.
+The middle button at the top switches system, and includes **All systems**. What you've selected in one system stays selected when you switch to another. **Clear selection**, above the list, unselects everything in every system.
 
 ### Several heroes or screenshots
 
@@ -82,7 +83,7 @@ Needs Android 11 or later.
 2. Tap one of a game's images to select it.
 3. Press **Y**. Check the name and the number of images, then choose **Copy**.
 4. Refresh the other front end:
-   - **Cocoon:** Settings → Library & Data → Rescan Games
+   - **Cocoon:** Settings → Library & Data → Rescan Games. Games you haven't scraped in Cocoon [need one more step](#art-not-showing-in-cocoon).
    - **iiSU:** restart it, and run Asset Prep again if art is missing
    - **ES-DE:** restart it
 
@@ -93,10 +94,24 @@ If it doesn't look right, choose **Undo**, or **Undo a copy** under **Options** 
 Cocoon ignores new art for games you haven't scraped in it. CoverRelay can add that art to a Cocoon backup for you to restore:
 
 1. In Cocoon, go to **Settings → Library & Data → Backup** and back up **Game data**.
-2. In CoverRelay, go to **Options → Art not showing?** and choose **Add art**.
+2. In CoverRelay, choose **Art not showing?**, then **Add art**. It's offered after each copy to Cocoon, and in **Options**.
 3. In Cocoon, restore the newest backup, with only **Game data** chosen.
 
+<p align="center">
+  <img src="docs/cocoon-copied.webp" width="400" alt="The message after copying to Cocoon, with an Art not showing? button.">
+  <img src="docs/cocoon-art.webp" width="400" alt="The three steps for art that isn't showing in Cocoon, with an Add art button.">
+</p>
+
 Your own backup isn't changed. The new one holds only the games that gain art, and no play history.
+
+### PNGs replacing JPGs in Cocoon
+
+Cocoon looks for the exact file it knows, so a game with `icon.jpg` won't show a new `icon.png` by itself. Before copying, you can choose:
+
+- **Use .jpg names:** shows in Cocoon right away. Transparent images stay PNGs inside and only take the `.jpg` name. Others are converted to JPG.
+- **Save as .png:** keeps the PNG exactly as it is. Cocoon won't show it until you restore a backup, using [the steps above](#art-not-showing-in-cocoon).
+
+Copying out of Cocoon checks what each image really is, so a PNG with a `.jpg` name becomes a `.png` again.
 
 ### Backups
 

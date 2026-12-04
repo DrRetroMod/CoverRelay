@@ -75,8 +75,8 @@ object Planner {
                 val source = game.file(kind) ?: return@mapNotNull null
                 val current = existing?.art?.get(kind).orEmpty()
                 val keepAs = layout.keepAs(kind, current, existing?.series?.get(kind).orEmpty())
-                // Most front ends remember the exact filename, so new art takes the name of the art it replaces.
-                val known = current.firstOrNull()?.takeUnless { layout.anyType }
+                // Cocoon remembers the exact filename, so new art takes the name of the art it replaces. Elsewhere only the type changes.
+                val known = current.firstOrNull()?.let { if (layout.anyType) File(it.parentFile, "${it.nameWithoutExtension}.${source.copyExtension()}") else it }
                 CopyItem(kind, source, known ?: layout.target(to.root, at, kind, source.copyExtension()), current, keepAs, layout.anyType)
             }
             val items = options.filter { (kind, _, _, current) ->

@@ -48,7 +48,8 @@ class Copier(
         return CopyResult(copied, failures, stopped, run, skipped)
     }
 
-    private fun copy(item: CopyItem, index: Int, run: File, log: (Array<String>) -> Unit) {
+    private fun copy(planned: CopyItem, index: Int, run: File, log: (Array<String>) -> Unit) {
+        val item = planned.named()
         val folder = item.target.parentFile!!
         generateSequence(folder) { it.parentFile }.takeWhile { !it.exists() }.toList().asReversed()
             .forEach { log(arrayOf("DIR", it.path)) }
