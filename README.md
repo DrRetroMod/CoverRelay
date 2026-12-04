@@ -97,7 +97,7 @@ The APK is saved in `app/build/outputs/apk/debug`.
 
 ## Licence
 
-Copyright 2026 DrRetroMod. CoverRelay is free to use for anything noncommercial, and you're welcome to read the code and take inspiration from it. Please don't republish the app, or release modified versions or new apps built from its code. The full terms are in the [PolyForm Strict License](LICENSE.md).
+Copyright 2026 DrRetroMod. CoverRelay is free software under the [GNU GPL v3](LICENSE). You can use, change and share it. If you release your own version, share its code under the same licence.
 
 ## Credits
 
