@@ -1,0 +1,114 @@
+package app.coverrelay.core
+
+import java.io.File
+import java.io.IOException
+
+data class Failure(val file: File, val reason: String)
+data class CopyResult(val copied: Int, val failures: List<Failure>, val cancelled: Boolean, val run: File?)
+data class UndoResult(val undone: Int, val kept: Int)
+
+/**
+ * Copies artwork so that every run can be undone. Each run gets a folder under [backups] with the files it
+ * replaced and a journal. A journal line is written before the step it describes, so a run cut short by a crash
+ * or a flat battery can still be undone.
+ */
+class Copier(private val backups: File) {
+
+    fun run(items: List<CopyItem>, label: String, cancelled: () -> Boolean = { false }, progress: (Int) -> Unit = {}): CopyResult {
+        val run = newRun()
+        File(run, LABEL).writeText(label)
+        val failures = mutableListOf<Failure>()
+        var copied = 0
+        var stopped = false
+        File(run, JOURNAL).bufferedWriter().use { out ->
+            fun log(vararg parts: String) { out.write(parts.joinToString("\t")); out.newLine(); out.flush() }
+            for ((i, item) in items.withIndex()) {
+                if (cancelled()) { stopped = true; break }
+                try {
+                    copy(item, i, run, ::log)
+                    copied++
+                } catch (e: Exception) {
+                    failures += Failure(item.target, e.message ?: e.javaClass.simpleName)
+                }
+                progress(i + 1)
+            }
+        }
+        if (copied == 0) { undo(run); return CopyResult(0, failures, stopped, null) }
+        return CopyResult(copied, failures, stopped, run)
+    }
+
+    private fun copy(item: CopyItem, index: Int, run: File, log: (Array<String>) -> Unit) {
+        val folder = item.target.parentFile!!
+        generateSequence(folder) { it.parentFile }.takeWhile { !it.exists() }.toList().asReversed()
+            .forEach { log(arrayOf("DIR", it.path)) }
+        if (!folder.isDirectory && !folder.mkdirs()) throw IOException("Couldn't create folder ${folder.name}")
+
+        val temp = File(folder, ".coverrelay-$index.tmp")
+        val moved = mutableListOf<Pair<File, File>>()
+        try {
+            item.source.copyTo(temp, overwrite = true)
+            if (temp.length() != item.source.length()) throw IOException("The copy was incomplete")
+            item.replaces.forEachIndexed { n, old ->
+                val backup = File(run, "$index-$n.${old.extension}")
+                log(arrayOf("OLD", old.path, backup.name))
+                move(old, backup)
+                moved += old to backup
+            }
+            if (item.target.exists()) throw IOException("A file appeared there during the copy")
+            log(arrayOf("NEW", item.target.path, temp.length().toString(), temp.lastModified().toString()))
+            if (!temp.renameTo(item.target)) throw IOException("Couldn't save ${item.target.name}")
+        } catch (e: Exception) {
+            temp.delete()
+            moved.forEach { (old, backup) -> if (!old.exists()) move(backup, old) }
+            throw e
+        }
+    }
+
+    /** Past runs that can be undone, newest first. */
+    fun runs(): List<File> = backups.listFiles()?.filter { File(it, JOURNAL).isFile }?.sortedByDescending { it.name }.orEmpty()
+
+    fun label(run: File): String = runCatching { File(run, LABEL).readText() }.getOrDefault(run.name)
+
+    /** Puts everything back. Artwork changed since the run is left alone, and its backup is kept. */
+    fun undo(run: File): UndoResult {
+        var undone = 0
+        var kept = 0
+        File(run, JOURNAL).readLines().asReversed().map { it.split('\t') }.forEach { line ->
+            when (line[0]) {
+                "NEW" -> if (line.size == 4) File(line[1]).let { f ->
+                    if (!f.exists()) return@let
+                    if (f.length() == line[2].toLong() && f.lastModified() == line[3].toLong() && f.delete()) undone++ else kept++
+                }
+                "OLD" -> if (line.size == 3) {
+                    val backup = File(run, line[2])
+                    val original = File(line[1])
+                    if (backup.exists() && !original.exists()) move(backup, original)
+                }
+                "DIR" -> File(line[1]).let { if (it.isDirectory && it.list()?.isEmpty() == true) it.delete() }
+            }
+        }
+        // Never delete a backup that couldn't be put back.
+        val leftover = run.listFiles()?.any { it.name != JOURNAL && it.name != LABEL } ?: true
+        if (leftover) File(run, JOURNAL).renameTo(File(run, "journal-undone.txt")) else run.deleteRecursively()
+        return UndoResult(undone, kept)
+    }
+
+    private fun newRun(): File {
+        backups.mkdirs()
+        File(backups, ".nomedia").createNewFile()
+        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd-HHmmss-SSS", java.util.Locale.ROOT).format(java.util.Date())
+        return File(backups, stamp).also { if (!it.mkdirs()) throw IOException("Couldn't create the backup folder $it") }
+    }
+
+    private fun move(from: File, to: File) {
+        if (from.renameTo(to)) return
+        // Internal storage and SD card are separate volumes, where a rename can't work.
+        val modified = from.lastModified()
+        from.copyTo(to)
+        if (to.length() != from.length()) { to.delete(); throw IOException("Couldn't back up ${from.name}") }
+        to.setLastModified(modified)
+        if (!from.delete()) { to.delete(); throw IOException("Couldn't replace ${from.name}") }
+    }
+
+    private companion object { const val JOURNAL = "journal.txt"; const val LABEL = "label.txt" }
+}

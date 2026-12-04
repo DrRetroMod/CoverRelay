@@ -1,0 +1,106 @@
+package app.coverrelay.core
+
+import java.io.File
+import java.io.RandomAccessFile
+
+/** Where each ROM really is. iiSU and ES-DE artwork has to mirror this. */
+class RomIndex(private val byName: Map<Pair<String, String>, List<Location>>, val systems: Set<String>) {
+    private val names = byName.keys.map { it.second }.toSet()
+    private val covered = systems.map(Systems::canonical).toSet()
+
+    /**
+     * Whether a game is definitely gone: this system's ROMs are here, but nothing has that name. Checks every system,
+     * since an iiSU tab can read another system's ROM folder.
+     */
+    fun lacks(system: String, name: String) = Systems.canonical(system) in covered && name !in names
+    fun find(system: String, name: String) = byName[Systems.canonical(system) to name].orEmpty()
+
+    companion object {
+        val EMPTY = RomIndex(emptyMap(), emptySet())
+
+        /** [known] holds system names already in use, to tell system folders from folders that hold them. */
+        fun scan(roots: List<File>, known: Collection<String> = emptyList()): RomIndex {
+            val knownIds = known.map(Systems::canonical).toSet()
+            fun File.isSystem() = Systems.canonical(name.trim()) in knownIds
+            val found = LinkedHashSet<Location>()
+            val systems = sortedSetOf<String>()
+            fun visit(dir: File, system: String, subfolder: String, depth: Int) {
+                dir.listFiles()?.filter { !it.name.startsWith(".") }?.forEach { f ->
+                    if (f.isDirectory) {
+                        found += Location(system, subfolder, f.name)
+                        if (depth < 3) visit(f, system, if (subfolder.isEmpty()) f.name else "$subfolder/${f.name}", depth + 1)
+                    } else {
+                        found += Location(system, subfolder, f.nameWithoutExtension)
+                    }
+                }
+            }
+            fun folders(dir: File) = dir.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }.orEmpty()
+            fun visitRoot(dir: File, depth: Int) {
+                folders(dir).forEach {
+                    if (depth < 2 && !it.isSystem() && folders(it).any { inner -> inner.isSystem() }) return@forEach visitRoot(it, depth + 1)
+                    val before = found.size
+                    val system = it.name.trim()
+                    visit(it, system, "", 0)
+                    if (found.size > before) systems += system
+                }
+            }
+            roots.forEach { visitRoot(it, 0) }
+            return RomIndex(found.groupBy { Systems.canonical(it.system) to it.name }, systems)
+        }
+    }
+}
+
+object Planner {
+    fun plan(from: Library, to: Library, roms: RomIndex, kinds: Set<ArtKind>, replace: Boolean): List<GamePlan> {
+        val layout = Layout.of(to.frontEnd)
+        val claimed = HashSet<String>()
+        return from.games.mapNotNull { game ->
+            val at = locate(game, from, to, roms) ?: return@mapNotNull null
+            val existing = to[at]
+            val items = ArtKind.entries.filter { it in kinds && it in layout.kinds }.mapNotNull { kind ->
+                val source = game.file(kind) ?: return@mapNotNull null
+                val current = existing?.art?.get(kind).orEmpty()
+                if (current.isNotEmpty() && (!replace || sameImage(source, current.first()))) return@mapNotNull null
+                val extension = source.extension.lowercase().let { if (it == "jpeg") "jpg" else it }
+                // Two source games can land on one slot (the same title under sfc and snes). First one wins.
+                if (!claimed.add("$kind/${at.system}/${at.subfolder}/${at.name}".lowercase())) return@mapNotNull null
+                CopyItem(kind, source, layout.target(to.root, at, kind, extension), current)
+            }
+            if (items.isEmpty()) null else GamePlan(game, at, existing, items)
+        }.sortedWith(compareBy({ it.target.system }, { it.target.name.lowercase() }))
+    }
+
+    private fun locate(game: GameArt, from: Library, to: Library, roms: RomIndex): Location? {
+        val at = game.location
+        // Art for a game that isn't here any more would only clutter the other front end.
+        if (roms.lacks(at.system, at.name)) return null
+        if (to.frontEnd == FrontEnd.COCOON) {
+            return if (game.isFolder) null else Location(Systems.canonical(at.system), "", at.name)
+        }
+        fun List<Location>.best() = firstOrNull { it == at } ?: firstOrNull { it.system == at.system } ?: firstOrNull()
+        val rom = roms.find(at.system, at.name).best()
+        val existing = to.named(at.system, at.name).map { it.location }.best()
+        // iiSU keeps using a game's existing art folder, even after its ROM moves. ES-DE always follows the ROM.
+        (if (to.frontEnd == FrontEnd.IISU) existing ?: rom else rom ?: existing)?.let { return it }
+        if (from.frontEnd != FrontEnd.COCOON) return at
+        // Cocoon says "genesis"; use whatever this device calls that folder.
+        val sameConsole = (roms.systems + to.systems).filter { Systems.canonical(it) == at.system }
+        return at.copy(system = sameConsole.firstOrNull { it == at.system } ?: sameConsole.firstOrNull() ?: at.system)
+    }
+
+    /** Compares size, then the first and last 64 KB. Compressed images that differ will differ there. */
+    private fun sameImage(a: File, b: File): Boolean {
+        if (a.length() != b.length()) return false
+        val size = 64 * 1024
+        fun ends(f: File) = RandomAccessFile(f, "r").use { r ->
+            val head = ByteArray(minOf(size.toLong(), r.length()).toInt()).also(r::readFully)
+            r.seek(maxOf(0, r.length() - size))
+            head to ByteArray(minOf(size.toLong(), r.length()).toInt()).also(r::readFully)
+        }
+        return runCatching {
+            val (headA, tailA) = ends(a)
+            val (headB, tailB) = ends(b)
+            headA.contentEquals(headB) && tailA.contentEquals(tailB)
+        }.getOrDefault(false)
+    }
+}
