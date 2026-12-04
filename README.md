@@ -115,4 +115,4 @@ Copyright 2026 DrRetroMod. CoverRelay is free software under the [GNU GPL v3](LI
 
 The controller-first layout was inspired by [Mimir](https://github.com/ItsRetroPup/Mimir) by RetroPup (MIT). No Mimir code or art is used.
 
-CoverRelay isn't affiliated with iiSU, Cocoon or ES-DE. The games and artwork in the screenshots are made up.
+CoverRelay isn't affiliated with iiSU, Cocoon or ES-DE. Game names and artwork in the screenshots belong to their owners.
