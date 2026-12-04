@@ -211,21 +211,23 @@ class CoreTest {
         assertTrue(replace().isEmpty())
     }
 
-    @Test fun `a png can replace a jpg in Cocoon under its own type`() {
-        val twins = Twins()
-        val source = put(iisu, "gc/A/icon.png", "the png")
-        twins.remember(source, put(cocoon, "gc/icon/A.jpg", "made from it"))
-        val game = plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon).single()
-        val s = UiState(games = listOf(game), picks = mapOf(game.id to setOf(ArtKind.ICON)))
-        assertFalse(s.toCopy(game).single().anyType)
-        assertTrue(game.has(ArtKind.ICON, source, twins))
-        val item = s.copy(keepPng = true).toCopy(game).single()
-        assertFalse(game.has(item.kind, item.source, twins, item.anyType))
-        val copier = Copier(backups, twins)
-        copier.run(listOf(item), "test")
-        assertEquals(mapOf("gc/icon/A.png" to "the png"), tree(cocoon))
-        copier.undo(copier.runs().first())
-        assertEquals(mapOf("gc/icon/A.jpg" to "made from it"), tree(cocoon))
+    @Test fun `save as png never converts, whatever Cocoon had`() {
+        for (there in listOf(listOf("jpg"), listOf("jpeg"), listOf("webp"), listOf("png"), listOf("png", "jpg"))) for (made in listOf(true, false)) {
+            listOf(iisu, cocoon, backups).forEach { dir -> dir.listFiles()?.forEach { it.deleteRecursively() } }
+            val twins = Twins()
+            val source = put(iisu, "gc/A/icon.png", "the png")
+            there.forEach { type -> put(cocoon, "gc/icon/A.$type", "old $type").let { if (made && type != "png") twins.remember(source, it) } }
+            val before = tree(cocoon)
+            val game = plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon).single()
+            val s = UiState(games = listOf(game), picks = mapOf(game.id to setOf(ArtKind.ICON)), keepPng = true)
+            val item = s.toCopy(game).single()
+            val copier = Copier(backups, twins) { _, _, _ -> error("$there: it was converted") }
+            val result = copier.run(listOf(item), "test", already = { game.has(it.kind, it.source, twins, it.anyType) })
+            assertEquals("$there", emptyList<Failure>(), result.failures)
+            assertEquals("$there", mapOf("gc/icon/A.png" to "the png"), tree(cocoon))
+            copier.undo(copier.runs().first())
+            assertEquals("$there, undone", before, tree(cocoon))
+        }
     }
 
     @Test fun `a png called jpg in Cocoon gets its own type back`() {

@@ -99,7 +99,7 @@ Cocoon ignores new art for games you haven't scraped in it. CoverRelay can add t
 
 <p align="center">
   <img src="docs/cocoon-copied.webp" width="400" alt="The message after copying to Cocoon, with an Art not showing? button.">
-  <img src="docs/cocoon-art.webp" width="400" alt="The three steps for art that isn't showing in Cocoon, with an Add art button.">
+  <img src="docs/cocoon-art.webp" width="400" alt="The three steps to show new art in Cocoon, with an Add art button.">
 </p>
 
 Your own backup isn't changed. The new one holds only the games that gain art, and no play history.
@@ -108,7 +108,7 @@ Your own backup isn't changed. The new one holds only the games that gain art, a
 
 Cocoon looks for the exact file it knows, so a game with `icon.jpg` won't show a new `icon.png` by itself. Before copying, you can choose:
 
-- **Use .jpg names:** shows in Cocoon right away. Transparent images stay PNGs inside and only take the `.jpg` name. Others are converted to JPG.
+- **Use .jpg names:** shows in Cocoon right away. PNGs with transparency, like most logos, stay PNGs inside and only take the `.jpg` name. PNGs without any, like most covers, are converted to real JPGs.
 - **Save as .png:** keeps the PNG exactly as it is. Cocoon won't show it until you restore a backup, using [the steps above](#art-not-showing-in-cocoon).
 
 Copying out of Cocoon checks what each image really is, so a PNG with a `.jpg` name becomes a `.png` again.

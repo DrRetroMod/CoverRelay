@@ -25,8 +25,8 @@ import java.text.DateFormat
 sealed interface Overlay {
     data object Confirm : Overlay
     data class Copying(val done: Int, val total: Int) : Overlay
-    /** [cocoon] offers help with art Cocoon doesn't show. */
-    data class Message(val title: String, val body: String, val undo: File? = null, val cocoon: Boolean = false) : Overlay
+    /** [cocoon] offers the steps for art Cocoon doesn't show, and [unfinished] means they're needed. */
+    data class Message(val title: String, val body: String, val undo: File? = null, val cocoon: Boolean = false, val unfinished: Boolean = false) : Overlay
     /** [made] is when Cocoon last made a backup. */
     data class CocoonArt(val made: String?) : Overlay
     data object Compare : Overlay
@@ -435,7 +435,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
                 }.orEmpty()
                 val skipped = if (result.skipped > 0) "${images(result.skipped)} skipped, because ${s.to.label} already has the same art." else ""
                 if (result.copied == 0 && result.skipped > 0) Overlay.Message("Nothing needed copying", skipped + failed)
-                else Overlay.Message("${images(result.copied)} copied to ${s.to.label}", listOf(if (pngs > 0) "Cocoon can't show the new PNGs until you restore a backup. Choose Art not showing for the steps." else nextStep(s.to), skipped).filter { it.isNotEmpty() }.joinToString("\n\n") + failed, result.run, cocoon = s.to == FrontEnd.COCOON && result.copied > 0)
+                else Overlay.Message("${images(result.copied)} copied to ${s.to.label}", listOf(if (pngs > 0) "One more step: Cocoon can't show the new PNGs until you restore a backup." else nextStep(s.to), skipped).filter { it.isNotEmpty() }.joinToString("\n\n") + failed, result.run, cocoon = s.to == FrontEnd.COCOON && result.copied > 0, unfinished = pngs > 0)
             }
             show(message)
             measureBackups()

@@ -374,7 +374,7 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                         }
                         Label(
                             if (s.keepPng) "Best quality, but Cocoon won't show them until you restore a backup. You'll get the steps after copying."
-                            else "Shows in Cocoon right away. Transparent images stay PNGs inside, and the rest become JPGs.", color = Muted, lines = 4,
+                            else "Shows in Cocoon right away. PNGs with transparency stay PNGs inside. PNGs without any become real JPGs.", color = Muted, lines = 4,
                         )
                     }
                     if (replacing > 0) Warning("$replacing will replace art ${s.to.label} already has, unless it's the same. The old files are backed up, so you can undo this.")
@@ -393,15 +393,16 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                     Label(overlay.title, size = 20, bold = true, lines = 3)
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { Label(overlay.body, size = 18, lines = 20) }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Action("Done", Modifier.focusRequester(first)) { vm.back() }
+                        if (overlay.unfinished) Action("Show me how", Modifier.focusRequester(first)) { vm.showCocoonArt() }
+                        Action("Done", Modifier.focusOn(first.takeIf { !overlay.unfinished }), primary = !overlay.unfinished) { vm.back() }
                         overlay.undo?.let { Action("Undo", primary = false) { vm.undo(it) } }
-                        if (overlay.cocoon) Action("Art not showing?", primary = false) { vm.showCocoonArt() }
+                        if (overlay.cocoon && !overlay.unfinished) Action("Art not showing?", primary = false) { vm.showCocoonArt() }
                     }
                 }
                 is Overlay.CocoonArt -> {
-                    Label("Art not showing in Cocoon?", size = 22, bold = true, lines = 2)
+                    Label("Show new art in Cocoon", size = 22, bold = true, lines = 2)
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
-                        Label("Games you haven't scraped in Cocoon need this:", color = Muted, size = 16, lines = 3)
+                        Label("Cocoon shows it once you restore a backup:", color = Muted, size = 16, lines = 3)
                         Step(1, "In Cocoon, open Settings, Library & Data, Backup. Back up Game data.")
                         Step(2, "Come back here and choose Add art.")
                         Step(3, "In Cocoon, restore the newest backup.")
