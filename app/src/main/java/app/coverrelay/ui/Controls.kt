@@ -26,6 +26,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.focus.FocusDirection
@@ -39,6 +40,7 @@ import java.io.File
 @Composable
 fun Controls(s: UiState, vm: RelayViewModel, openAccessSetting: () -> Unit) {
     if (!s.access) { Access(s.dual, openAccessSetting); return }
+    val narrow = LocalConfiguration.current.screenWidthDp < 440
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         CompositionLocalProvider(LocalReachable provides (s.overlay == null)) { if (!s.ready) Folders(s, vm) else Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).padding(12.dp, 12.dp, 12.dp, 0.dp), Arrangement.spacedBy(10.dp)) {
@@ -49,7 +51,7 @@ fun Controls(s: UiState, vm: RelayViewModel, openAccessSetting: () -> Unit) {
                 listOfNotNull(
                     Triple("L3", if (s.allTicked) "Deselect all" else "Select all", vm::toggleAll).takeIf { s.columns.isNotEmpty() },
                     Triple("X", if (s.dual) "Swap screens" else "Compare", { secondary(vm) }.takeIf { s.dual || s.game != null }),
-                    Triple("Y", if (s.items.isEmpty()) "Copy" else "Copy ${images(s.items.size)}", vm::askToCopy.takeIf { s.items.isNotEmpty() && !s.scanning }),
+                    Triple("Y", if (s.items.isEmpty()) "Copy" else if (narrow) "Copy ${s.items.size}" else "Copy ${images(s.items.size)}", vm::askToCopy.takeIf { s.items.isNotEmpty() && !s.scanning }),
                 ),
             )
         } }
@@ -61,7 +63,7 @@ fun Controls(s: UiState, vm: RelayViewModel, openAccessSetting: () -> Unit) {
 @Composable
 private fun TopBar(s: UiState, vm: RelayViewModel) {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
-        Bar(Modifier.weight(1.3f), { vm.show(Overlay.Route) }) {
+        Bar(Modifier.weight(1.4f), { vm.show(Overlay.Route) }) {
             Label(s.from.label, color = s.from.color, bold = true)
             Label("→", color = Muted)
             Label(s.to.label, color = s.to.color, bold = true)
@@ -76,8 +78,8 @@ private fun TopBar(s: UiState, vm: RelayViewModel) {
 
 @Composable
 private fun Bar(modifier: Modifier, onClick: () -> Unit, content: @Composable RowScope.() -> Unit) = Row(
-    modifier.height(44.dp).press(onClick = onClick).background(Raised).padding(horizontal = 14.dp),
-    Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically, content,
+    modifier.height(44.dp).press(onClick = onClick).background(Raised).padding(horizontal = 10.dp),
+    Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), Alignment.CenterVertically, content,
 )
 
 @Composable

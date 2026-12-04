@@ -12,7 +12,7 @@ Copies your game artwork between **iiSU**, **Cocoon** and **ES-DE** on Android h
 </p>
 
 > [!WARNING]
-> **This is an early alpha.** It's had little testing on real handhelds so far. Back up any artwork you care about, and start with one game.
+> **This is a beta, and it's still being tested.** It's working on the developer's own handheld, but there could be bugs. Back up your artwork first to be safe, and start with one game.
 
 ## What it does
 
@@ -111,6 +111,10 @@ Cocoon looks for the exact file it knows, so a game with `icon.jpg` won't show a
 - **Use .jpg names:** shows in Cocoon right away. PNGs with transparency, like most logos, stay PNGs inside and only take the `.jpg` name. PNGs without any, like most covers, are converted to real JPGs.
 - **Save as .png:** keeps the PNG exactly as it is. Cocoon won't show it until you restore a backup, using [the steps above](#art-not-showing-in-cocoon).
 
+<p align="center">
+  <img src="docs/png-choice.webp" width="480" alt="The message before a copy to Cocoon, with a choice between Use .jpg names and Save as .png.">
+</p>
+
 Copying out of Cocoon checks what each image really is, so a PNG with a `.jpg` name becomes a `.png` again.
 
 ### Backups
@@ -154,6 +158,10 @@ Needs JDK 17 and the Android SDK.
 ```
 
 The APK is saved in `app/build/outputs/apk/debug`.
+
+## Made with AI
+
+CoverRelay is made with [Claude](https://claude.com), Anthropic's AI. Claude wrote the code and this README, and drew the logo. DrRetroMod decides what the app does and tests it on a real handheld.
 
 ## Licence
 
