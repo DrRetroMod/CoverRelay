@@ -93,10 +93,6 @@ private fun Options(s: UiState, vm: RelayViewModel, first: FocusRequester) {
         Choice("All games", s.showAll, Modifier.weight(1f).focusRequester(first)) { vm.setShowAll(true) }
         Choice("Missing art", !s.showAll, Modifier.weight(1f)) { vm.setShowAll(false) }
     }
-    Option("Existing art") {
-        Choice("Keep it", !s.replace, Modifier.weight(1f)) { vm.setReplace(false) }
-        Choice("Replace it", s.replace, Modifier.weight(1f)) { vm.setReplace(true) }
-    }
     if (s.hasSecond) Option("Screens") {
         Choice("One", !s.useSecond, Modifier.weight(1f)) { vm.setUseSecond(false) }
         Choice("Two", s.useSecond, Modifier.weight(1f)) { vm.setUseSecond(true) }
@@ -128,7 +124,7 @@ private fun Games(s: UiState, vm: RelayViewModel, modifier: Modifier) {
             missing != null -> Empty("${missing.label} wasn't found", "Choose its folder in Options.")
             s.plan.isEmpty() -> Empty(
                 "Nothing to copy",
-                if (s.games.isEmpty()) "There's no art in ${s.from.label} or ${s.to.label} yet." else if (s.replace) "${s.to.label} already has the same art." else "${s.to.label} has no gaps ${s.from.label} can fill. To overwrite its art, choose Replace it in Options.",
+                if (s.games.isEmpty()) "There's no art in ${s.from.label} or ${s.to.label} yet." else "${s.to.label} has no gaps ${s.from.label} can fill. To replace its art, choose All games in Options.",
             )
             else -> {
                 // Always takes up its space, so the games don't move under your finger.
@@ -261,6 +257,31 @@ private fun Thumbnail(file: File?, kind: ArtKind, on: Boolean, color: Color, mod
     }
 }
 
+@Composable
+private fun Select(overlay: Overlay.Select, s: UiState, vm: RelayViewModel, first: FocusRequester) {
+    val kinds = overlay.kinds
+    val name = kinds.singleOrNull()?.let { if (it == ArtKind.HERO) "heroes" else it.label.lowercase() + "s" } ?: "images"
+    val missing = s.copyable(kinds, false)
+    val all = s.copyable(kinds, true)
+    fun Map<String, Set<ArtKind>>.count() = "%,d".format(values.sumOf { it.size })
+    val replaces = overlay.checked && all != missing
+    // iiSU can hold several heroes and screenshots, so there they're added to.
+    val replacing = s.visible.any { game -> game.options.any { it.kind in all[game.id].orEmpty() && it.replaces.isNotEmpty() && it.keepAs.isEmpty() } }
+    Label("Select ${if (kinds.size == 1) name else "everything"} in ${s.system ?: "all systems"}", size = 20, bold = true, lines = 2)
+    if (missing.isNotEmpty()) Action("Add missing $name (${missing.count()})", Modifier.fillMaxWidth().focusRequester(first)) { vm.select(kinds, missing) }
+    if (replaces) {
+        Action((if (replacing) "Replace all $name" else "Add to every game") + " (${all.count()})", Modifier.fillMaxWidth().focusOn(first.takeIf { missing.isEmpty() }), primary = missing.isEmpty()) { vm.select(kinds, all) }
+    }
+    if (s.visible.any { game -> s.picks[game.id].orEmpty().any { it in kinds } }) Action("Select none", Modifier.fillMaxWidth(), primary = false) { vm.select(kinds, emptyMap()) }
+    Label(
+        if (!overlay.checked) "Checking the art ${s.to.label} already has"
+        else if (!replaces) "${s.to.label} already has the same art${if (missing.isEmpty()) "" else " for the rest"}."
+        else if (replacing) "Replaced art is backed up, so you can undo it." else "The ones already there stay.",
+        color = Muted, lines = 3,
+    )
+    Action("Cancel", Modifier.focusOn(first.takeIf { missing.isEmpty() && !replaces }), primary = false) { vm.back() }
+}
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
@@ -268,7 +289,7 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
         Box(Modifier.fillMaxSize().background(Ground).clickable { vm.back() }) { Showcase(s) }
         return
     }
-    val first = firstFocus(overlay::class)
+    val first = firstFocus(overlay as? Overlay.Select ?: overlay::class)
     Box(Modifier.fillMaxSize().background(Color(0xE612171A)).clickable(enabled = false) {}.padding(16.dp), Alignment.Center) {
         // Keeps the D-pad inside the dialog.
         Column(Modifier.focusProperties { exit = { FocusRequester.Cancel } }.focusGroup().widthIn(max = 520.dp).clip(Soft).background(Panel).padding(20.dp), Arrangement.spacedBy(14.dp)) {
@@ -305,6 +326,7 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                         Action("Check for changes", primary = false) { vm.refresh(); vm.back() }
                     }
                 }
+                is Overlay.Select -> Select(overlay, s, vm, first)
                 is Overlay.Choose -> {
                     Label(if (overlay.kind == ArtKind.HERO) "Choose a hero" else "Choose a screenshot", size = 20, bold = true)
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { Pictures(overlay.game, overlay.kind, s, vm, first) }

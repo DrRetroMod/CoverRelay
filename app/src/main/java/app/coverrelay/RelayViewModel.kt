@@ -29,6 +29,8 @@ sealed interface Overlay {
     data object Route : Overlay
     data object Systems : Overlay
     data object Options : Overlay
+    /** Asks whether to add missing art or replace it too. [checked] once art that's already the same has been found. */
+    data class Select(val kinds: Set<ArtKind>, val checked: Boolean = false) : Overlay
     /** For a game with several images of one kind. */
     data class Choose(val game: GamePlan, val kind: ArtKind) : Overlay
     data object History : Overlay
@@ -55,7 +57,6 @@ data class UiState(
     val counts: Map<FrontEnd, Int> = emptyMap(),
     /** Front ends setup is still finding or counting. */
     val looking: Set<FrontEnd> = emptySet(),
-    val replace: Boolean = false,
     /** Reading storage, perhaps while showing what was there last time. */
     val reading: Boolean = false,
     /** How many times storage has been read, so pictures on screen know to look at their files again. */
@@ -71,6 +72,8 @@ data class UiState(
     val picks: Map<String, Set<ArtKind>> = emptyMap(),
     /** Which hero or screenshot to use, for games with several. */
     val choices: Map<String, Map<ArtKind, File>> = emptyMap(),
+    /** Art found to be the same in both front ends, by game id. Replacing it would change nothing. */
+    val identical: Set<Pair<String, ArtKind>> = emptySet(),
     /** How many copies to keep backups of. 0 keeps them all. */
     val keepCopies: Int = 0,
     val backups: Backups = Backups(),
@@ -94,13 +97,31 @@ data class UiState(
     val chosen = games.filter { it.id in picks && ticked(it).isNotEmpty() }
     val items = chosen.flatMap { ticked(it) }
     val availableKinds = ArtKind.entries.filter { it in Layout.of(from).kinds && it in Layout.of(to).kinds }
-    /** Whether every image of a kind is ticked in the games on screen. A kind with nothing to tick is left out. */
-    val columns: Map<ArtKind, Boolean> = availableKinds.mapNotNull { kind ->
-        val missing = visible.filter { game -> game.items.any { it.kind == kind } }
-        val ticked = visible.any { kind in picks[it.id].orEmpty() }
-        if (missing.isEmpty() && !ticked) null else kind to missing.all { kind in picks[it.id].orEmpty() }
-    }.toMap()
-    val allTicked = columns.isNotEmpty() && columns.values.all { it }
+    /** Whether a kind is ticked in the games on screen. A kind with nothing to copy is left out. */
+    val columns: Map<ArtKind, Boolean> = availableKinds.filter { kind -> visible.any { game -> game.options.any { it.kind == kind } } }.associateWith { isOn(setOf(it)) }
+    val allTicked = columns.isNotEmpty() && isOn(columns.keys)
+
+    /** The images of these kinds that could be copied for the games on screen: only missing ones, or those that differ too. */
+    fun copyable(kinds: Set<ArtKind>, replace: Boolean): Map<String, Set<ArtKind>> = visible.associate { game ->
+        game.id to (if (replace) game.options.filter { (game.id to it.kind) !in identical } else game.items).map { it.kind }.filter { it in kinds }.toSet()
+    }.filterValues { it.isNotEmpty() }
+
+    /** On when everything missing is ticked. With nothing missing, when everything there is would be replaced. */
+    private fun isOn(kinds: Set<ArtKind>): Boolean {
+        val wanted = copyable(kinds, false).ifEmpty { copyable(kinds, true) }
+        return wanted.isNotEmpty() && wanted.all { (id, missing) -> picks[id].orEmpty().containsAll(missing) }
+    }
+
+    /** Ticks exactly these images, among these kinds, for the games on screen. */
+    fun select(kinds: Set<ArtKind>, images: Map<String, Set<ArtKind>>): UiState =
+        copy(picks = (picks + visible.associate { it.id to picks[it.id].orEmpty() - kinds + images[it.id].orEmpty() }).filterValues { it.isNotEmpty() })
+
+    /** One press ticks these kinds or unticks them. Null if there's art to replace, so it has to ask. */
+    fun toggle(kinds: Set<ArtKind>): UiState? = when {
+        isOn(kinds) -> select(kinds, emptyMap())
+        visible.any { game -> game.options.any { it.kind in kinds && it.replaces.isNotEmpty() } } -> null
+        else -> select(kinds, copyable(kinds, false))
+    }
 
     fun route(from: FrontEnd, to: FrontEnd) = copy(
         // Changing both in a row leaves nothing on screen to go by the second time.
@@ -109,7 +130,7 @@ data class UiState(
     )
 
     /** Front ends can have different names for one system, so this finds the same place under its new name. */
-    fun matched(plan: List<GamePlan>): UiState = follow(plan).copy(picks = stillMissing(plan))
+    fun matched(plan: List<GamePlan>): UiState = follow(plan).copy(picks = stillMissing(plan), identical = emptySet())
 
     /** An image ticked to fill a gap is unticked if the gap has been filled since, or it would replace what's there. */
     private fun stillMissing(plan: List<GamePlan>): Map<String, Set<ArtKind>> {
@@ -144,7 +165,7 @@ data class UiState(
 
     /** Ticks one of several images. */
     fun choose(game: GamePlan, kind: ArtKind, file: File) =
-        pick(game, picks[game.id].orEmpty() + kind).copy(choices = choices + (game.id to choices[game.id].orEmpty() + (kind to file)))
+        pick(game, picks[game.id].orEmpty() + kind).copy(choices = choices + (game.id to choices[game.id].orEmpty() + (kind to file)), identical = identical - (game.id to kind))
 
     fun toggleImage(game: GamePlan, kind: ArtKind): UiState =
         picks[game.id].orEmpty().let { now -> pick(game, if (kind in now) now - kind else now + kind) }
@@ -152,19 +173,6 @@ data class UiState(
     /** Ticks or unticks a whole game. One with nothing missing gets all its art replaced. */
     fun toggleGame(game: GamePlan): UiState =
         pick(game, if (ticked(game).isNotEmpty()) emptySet() else game.items.ifEmpty { game.options }.map { it.kind }.toSet())
-
-    /**
-     * Ticks these kinds for every game on screen, or unticks them if they all are.
-     * It never picks art to replace unless Replace it is on.
-     */
-    fun toggle(kinds: Set<ArtKind>): UiState {
-        val off = kinds.mapNotNull { columns[it] }.all { it }
-        val new = visible.associate { game ->
-            val now = picks[game.id].orEmpty()
-            game.id to if (off) now - kinds else now + game.items.map { it.kind }.filter { it in kinds }
-        }
-        return copy(picks = (picks + new).filterValues { it.isNotEmpty() })
-    }
 
     /** Copying waits for this, so it never works from out-of-date information. */
     val scanning = reading || matching != null
@@ -260,7 +268,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
             val plan = withContext(Dispatchers.IO) {
                 val from = read.libraries[s.from]
                 val to = read.libraries[s.to]
-                if (from == null || to == null) emptyList() else Planner.plan(from, to, read.roms, s.replace, progress, twins)
+                if (from == null || to == null) emptyList() else Planner.plan(from, to, read.roms, progress)
             }
             ticker.cancel()
             _state.update { it.matched(plan).copy(roots = read.roots, picked = read.picked, matching = null) }
@@ -318,14 +326,6 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
     fun setFrom(f: FrontEnd) = _state.value.let { setRoute(f, if (f == it.to) it.from else it.to) }
     fun setTo(f: FrontEnd) = _state.value.let { setRoute(if (f == it.from) it.to else it.from, f) }
 
-    fun setReplace(replace: Boolean) {
-        _state.update { s ->
-            // Keeping existing art means unticking anything that would replace it.
-            val keep = if (replace) s.picks else s.chosen.associate { game -> game.id to s.ticked(game).filter { it.replaces.isEmpty() }.map { it.kind }.toSet() }
-            s.copy(replace = replace, picks = keep.filterValues { it.isNotEmpty() })
-        }
-        match()
-    }
     fun setShowAll(all: Boolean) {
         prefs.edit().putBoolean("showAll", all).apply()
         _state.update { it.copy(showAll = all) }
@@ -336,8 +336,24 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleGame(game: GamePlan) = _state.update { it.toggleGame(game) }
     fun choose(game: GamePlan, kind: ArtKind, file: File) = _state.update { it.choose(game, kind, file) }
     fun toggleImage(game: GamePlan, kind: ArtKind) = _state.update { it.toggleImage(game, kind) }
-    fun toggle(kinds: Set<ArtKind>) = _state.update { it.toggle(kinds) }
-    fun toggleAll() = _state.update { it.toggle(it.availableKinds.toSet()) }
+    /** Ticks or unticks these kinds for every game on screen, asking first if that could replace art. */
+    fun toggle(kinds: Set<ArtKind>) {
+        val s = _state.value
+        s.toggle(kinds)?.let { return _state.update { now -> now.copy(picks = it.picks) } }
+        val asking = Overlay.Select(kinds)
+        show(asking)
+        viewModelScope.launch {
+            val same = withContext(Dispatchers.IO) {
+                s.visible.flatMap { game ->
+                    game.options.filter { it.kind in kinds && it.replaces.isNotEmpty() && game.has(it.kind, s.source(game, it.kind) ?: it.source, twins) }.map { game.id to it.kind }
+                }
+            }
+            _state.update { if (it.overlay == asking) it.copy(identical = it.identical + same, overlay = asking.copy(checked = true)) else it }
+        }
+    }
+    fun toggleAll() = toggle(_state.value.availableKinds.toSet())
+
+    fun select(kinds: Set<ArtKind>, images: Map<String, Set<ArtKind>>) = _state.update { it.select(kinds, images).copy(overlay = null) }
 
     fun cycleSystem(step: Int) {
         val s = _state.value

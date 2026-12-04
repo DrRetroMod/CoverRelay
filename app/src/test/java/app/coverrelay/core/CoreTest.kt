@@ -20,7 +20,10 @@ class CoreTest {
     private fun plan(
         from: FrontEnd, a: File, to: FrontEnd, b: File, replace: Boolean = false,
         roms: RomIndex = RomIndex.EMPTY,
-    ) = Planner.plan(Layout.of(from).scan(a), Layout.of(to).scan(b), roms, replace)
+    ) = Planner.plan(Layout.of(from).scan(a), Layout.of(to).scan(b), roms).let { if (replace) it.replacing() else it }
+
+    /** With everything picked that "Replace all" would pick. */
+    private fun List<GamePlan>.replacing(twins: Twins = Twins()) = map { game -> game.copy(items = game.options.filter { it.replaces.isEmpty() || !game.has(it.kind, it.source, twins) }) }
 
     private fun List<GamePlan>.targets(root: File) = flatMap { it.items }.map { it.target.relativeTo(root).path }.toSet()
     private fun List<GamePlan>.copy() = Copier(backups).run(flatMap { it.items }, "test")
@@ -173,7 +176,7 @@ class CoreTest {
             listOf(from, to).forEach { f -> roots(f).listFiles()!!.forEach { it.deleteRecursively() } }
             put(roots(from), path(from, "A", a), "new art $from$to$a$b")
             put(roots(to), path(to, "A", b), "old")
-            val replace = { Planner.plan(Layout.of(from).scan(roots(from)), Layout.of(to).scan(roots(to)), RomIndex.EMPTY, true, twins = twins).flatMap { it.items } }
+            val replace = { Planner.plan(Layout.of(from).scan(roots(from)), Layout.of(to).scan(roots(to)), RomIndex.EMPTY).replacing(twins).flatMap { it.items } }
             assertEquals(1, copier.run(replace(), "test").copied)
             val same = a == b || b == "jpeg"
             assertEquals(mapOf(path(to, "A", b) to (if (same) "" else "$b of ") + "new art $from$to$a$b"), tree(roots(to)))
@@ -308,6 +311,36 @@ class CoreTest {
     }
 
     private val UiState.every get() = availableKinds.toSet()
+    private fun UiState.missing(kinds: Set<ArtKind> = every) = select(kinds, copyable(kinds, false))
+    private fun UiState.replaced(kinds: Set<ArtKind> = every) = select(kinds, copyable(kinds, true))
+
+    @Test fun `selecting a kind asks when it could replace art`() {
+        listOf("gba/A", "gba/B", "gba/C").forEach { put(iisu, "$it/icon.png", it); put(iisu, "$it/title.png") }
+        put(cocoon, "gba/icon/B.png", "old")
+        put(cocoon, "gba/icon/C.png", "gba/C")
+        val icon = setOf(ArtKind.ICON)
+        val start = UiState(games = plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon))
+        val c = start.games.last()
+        assertTrue(c.has(ArtKind.ICON, c.source.file(ArtKind.ICON)!!, Twins()))
+        // Nothing to replace, so one press is enough. Icons have to ask, and so does selecting everything.
+        assertEquals(3, start.toggle(setOf(ArtKind.LOGO))!!.items.size)
+        assertNull(start.toggle(icon))
+        assertNull(start.toggle(start.every))
+        assertEquals(1, start.missing(icon).items.size)
+        // What's already the same is left out.
+        val checked = start.copy(identical = setOf(c.id to ArtKind.ICON))
+        val both = checked.replaced(icon)
+        assertEquals(listOf("A", "B"), both.items.map { it.target.nameWithoutExtension })
+        assertEquals(true, both.columns[ArtKind.ICON])
+        // One press clears it again, and switching to only the missing ones drops the replacement.
+        assertTrue(both.toggle(icon)!!.items.isEmpty())
+        assertEquals(1, both.missing(icon).items.size)
+        // With nothing missing, the heading still lights up once everything is being replaced.
+        put(cocoon, "gba/icon/A.png", "old")
+        val full = UiState(games = plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon), identical = checked.identical)
+        assertEquals(false, full.columns[ArtKind.ICON])
+        assertEquals(true, full.replaced(icon).columns[ArtKind.ICON])
+    }
 
     @Test fun `nothing is selected at first, and selecting a kind covers the games on screen`() {
         listOf("gba/A", "gba/B", "gc/C").forEach { put(iisu, "$it/icon.png"); put(iisu, "$it/title.png") }
@@ -317,21 +350,21 @@ class CoreTest {
         fun UiState.names() = items.map { "${it.kind.label} ${it.target.nameWithoutExtension}" }
 
         // Art that's already there isn't picked by accident.
-        val icons = start.toggle(setOf(ArtKind.ICON))
+        val icons = start.missing(setOf(ArtKind.ICON))
         assertEquals(listOf("Icon A"), icons.names())
         assertEquals(mapOf(ArtKind.ICON to true, ArtKind.LOGO to false), icons.columns)
-        assertTrue(icons.toggle(setOf(ArtKind.ICON)).items.isEmpty())
+        assertTrue(icons.toggle(setOf(ArtKind.ICON))!!.items.isEmpty())
         // Another system's ticks stay.
-        val both = icons.copy(pickedSystem = "gc").toggle(setOf(ArtKind.ICON))
+        val both = icons.copy(pickedSystem = "gc").toggle(setOf(ArtKind.ICON))!!
         assertEquals(listOf("Icon A", "Icon C"), both.names())
-        assertEquals(listOf("Icon A"), both.toggle(setOf(ArtKind.ICON)).names())
+        assertEquals(listOf("Icon A"), both.toggle(setOf(ArtKind.ICON))!!.names())
         // Every system at once.
-        assertEquals(listOf("Icon A", "Icon C"), start.copy(everySystem = true).toggle(setOf(ArtKind.ICON)).names())
+        assertEquals(listOf("Icon A", "Icon C"), start.copy(everySystem = true).missing(setOf(ArtKind.ICON)).names())
         // Select all, from some already selected, then none.
-        val all = icons.toggle(icons.every)
+        val all = icons.missing()
         assertEquals(listOf("Icon A", "Logo A", "Logo B"), all.names())
         assertTrue(all.allTicked)
-        assertTrue(all.toggle(all.every).items.isEmpty())
+        assertTrue(all.toggle(all.every)!!.items.isEmpty())
         // A gap that's filled in the meantime isn't then replaced. An explicit replacement stays.
         val replaceB = all.toggleImage(all.games.single { it.target.name == "B" }, ArtKind.ICON)
         put(cocoon, "gba/icon/A.png", "just added")
@@ -355,7 +388,7 @@ class CoreTest {
         assertTrue(start.toggleGame(full).toggleGame(full).items.isEmpty())
         assertEquals(3, start.toggleGame(new).items.size)
         // Select all never starts replacing things by itself.
-        assertTrue(start.toggle(start.every).ticked(full).isEmpty())
+        assertTrue(start.missing().ticked(full).isEmpty())
     }
 
     @Test fun `changing From or To keeps the game and system`() {

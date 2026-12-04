@@ -62,7 +62,7 @@ class RomIndex(private val byName: Map<Pair<String, String>, List<Location>>, va
 
 object Planner {
     /** Every game in either front end. Most have nothing to copy, so their items are empty. */
-    fun plan(from: Library, to: Library, roms: RomIndex, replace: Boolean, progress: Progress = Progress(), twins: Twins = Twins()): List<GamePlan> {
+    fun plan(from: Library, to: Library, roms: RomIndex, progress: Progress = Progress()): List<GamePlan> {
         val layout = Layout.of(to.frontEnd)
         val claimed = HashSet<String>()
         progress.total = from.games.size
@@ -78,8 +78,8 @@ object Planner {
                 // Front ends remember the exact filename, so new art takes the name of the art it replaces.
                 CopyItem(kind, source, current.firstOrNull() ?: layout.target(to.root, at, kind, source.copyExtension()), current, keepAs)
             }
-            val items = options.filter { (kind, source, _, current) ->
-                (current.isEmpty() || replace && (existing?.series?.get(kind)?.none { twins.same(source, it) } ?: !current.all { twins.same(source, it) })) &&
+            val items = options.filter { (kind, _, _, current) ->
+                current.isEmpty() &&
                     // Two source games can land on one slot (the same title under sfc and snes). First one wins.
                     claimed.add("$kind/${at.system}/${at.subfolder}/${at.name}".lowercase())
             }

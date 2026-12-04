@@ -53,10 +53,14 @@ data class GamePlan(
     val source: GameArt,
     val target: Location,
     val existing: GameArt?,
-    /** What would be copied unless someone chooses otherwise. */
+    /** What the other front end is missing. */
     val items: List<CopyItem>,
     /** Everything that could be copied, including over art that's already there. */
     val options: List<CopyItem> = items,
 ) {
     val id: String get() = "${target.system}/${target.subfolder}/${target.name}"
+
+    /** Whether this picture is already there, so copying it would change nothing. */
+    fun has(kind: ArtKind, source: File, twins: Twins): Boolean =
+        existing?.series?.get(kind)?.any { twins.same(source, it) } ?: existing?.art?.get(kind).orEmpty().let { now -> now.isNotEmpty() && now.all { twins.same(source, it) } }
 }

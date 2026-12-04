@@ -19,7 +19,7 @@ Copies your game artwork between **iiSU**, **Cocoon** and **ES-DE** on Android h
 - **Copies icons, logos, heroes, screenshots and title screens** for games that have the same ROM filename.
 - **Copies as much as you choose:** one image, a game, every icon in a system, or everything. Nothing is selected until you pick it.
 - **Shows every game, or only the ones with something to copy.**
-- **Leaves existing art alone** unless you choose *Replace it*.
+- **Leaves existing art alone** unless you choose to replace it.
 - **Keeps filenames and types when it replaces art.** Front ends look for the exact file they know, so a PNG replacing a JPG is converted to a JPG. Both are updated if a game has both.
 - **Notices changes made outside the app.** It checks your artwork each time you open it or come back to it.
 - **Can undo any copy.** Files it replaces are backed up first, in `CoverRelay/backups` on internal storage.
@@ -29,9 +29,15 @@ Copies your game artwork between **iiSU**, **Cocoon** and **ES-DE** on Android h
 ## Choosing what to copy
 
 - **One image:** tap it. Dimmed images are already in the other front end, and tapping one replaces it there.
-- **One type of image:** tap **Icon**, **Logo**, **Hero** or **Shot** above the list. That selects it for every game listed. Art that's already there is left out unless you choose **Replace it** under **Options**.
+- **One type of image:** tap **Icon**, **Logo**, **Hero** or **Shot** above the list. This covers every game listed.
 - **A whole game:** select the game, then tap its name.
-- **Everything listed:** choose **Select all**.
+- **Everything listed:** press **L3** or tap **Select all**.
+
+If the other front end already has some of that art, CoverRelay asks whether to add only what's missing or replace it all. Art that's already the same is skipped. Tap again to clear the selection.
+
+<p align="center">
+  <img src="docs/select.webp" width="480" alt="A choice between adding only the missing icons and replacing all icons in a system.">
+</p>
 
 The middle button at the top switches system, and includes **All systems**. What you've selected in one system stays selected when you switch to another.
 
