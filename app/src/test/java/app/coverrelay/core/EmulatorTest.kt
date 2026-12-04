@@ -102,6 +102,10 @@ class EmulatorTest {
         // A backup made to show new art may still be waiting to be restored.
         assertTrue(art.exists())
         assertEquals(Date(7), cocoon.made())
+        // Copying another one later keeps the first, until Cocoon makes a newer backup.
+        val next = cocoon.setEmulators(plans.drop(2), Date(5000))
+        assertEquals(list.replace("__none__", "genesis.ra64.genesis_plus_gx"), File(next, "categories/metadata/genesis/gamelist.xml").readText())
+        assertEquals(list.replace("__none__", "psx.com.github.stenzek.duckstation.legacy"), File(next, "categories/metadata/psx/gamelist.xml").readText())
     }
 
     @Test fun `ES-DE's gamelists keep everything else and can be undone`() {
@@ -144,6 +148,12 @@ class EmulatorTest {
         // ES-DE would open PPSSPP Gold if that's installed too.
         val both = EmulatorNames(File("src/main/assets/emulators.tsv").readLines().asSequence(), setOf("org.ppsspp.ppsspp", "org.ppsspp.ppssppgold"))
         assertNull(both.match(FrontEnd.ESDE, "psp", psp))
+        // The name for just this app wins, even when the other would open it too.
+        val thor = EmulatorNames(File("src/main/assets/emulators.tsv").readLines().asSequence(), setOf("me.magnum.melondualds"))
+        val ds = Chosen("nds", null, Emulator(null, listOf("me.magnum.melondualds"), "melonDualDS"))
+        val general = Chosen("nds", null, thor.find(FrontEnd.ESDE, "nds", "melonDS (Standalone)")!!)
+        val plan = EmulatorPlan.make(Choices(null, setOf("nds"), listOf(ds)) { _, _ -> null }, Choices(null, setOf("nds"), listOf(general)) { _, _ -> null }, FrontEnd.ESDE, thor).single()
+        assertEquals("WatermelonDS (Standalone)" to true, plan.to!!.id to plan.copyable)
         // "melonDS (Standalone)" lists this app too, but would open melonDS if that's installed.
         val dual = Emulator(null, listOf("me.magnum.melondualds"), "melonDualDS")
         assertEquals("WatermelonDS (Standalone)", names.match(FrontEnd.ESDE, "nds", dual)!!.id)

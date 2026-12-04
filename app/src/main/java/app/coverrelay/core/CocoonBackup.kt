@@ -25,8 +25,9 @@ class CocoonBackup(private val media: File) {
     /** When Cocoon last made a Game data backup. */
     fun made(): Date? = newest()?.let { Date(it.second.getLong("created_at")) }
 
-    private fun newest(): Pair<File, JSONObject>? = backups.listFiles().orEmpty()
-        .filter { File(it, MANIFEST).isFile && !File(it, MARK).exists() }
+    /** Cocoon's own newest backup, or CoverRelay's for this [purpose]. */
+    private fun newest(purpose: String? = null): Pair<File, JSONObject>? = backups.listFiles().orEmpty()
+        .filter { File(it, MANIFEST).isFile && File(it, MARK).let { mark -> if (mark.exists()) mark.readText() == purpose else purpose == null } }
         .mapNotNull { folder -> runCatching { folder to JSONObject(File(folder, MANIFEST).readText()) }.getOrNull() }
         .filter { (_, manifest) -> manifest.optString("format") == "cocoon_unified_backup" && manifest.has("created_at") && manifest.gameData() != null }
         .maxByOrNull { it.second.getLong("created_at") }
@@ -44,8 +45,8 @@ class CocoonBackup(private val media: File) {
 
     private class Backup(val folder: File, val manifest: JSONObject, val header: JSONObject, val games: List<String>)
 
-    private fun open(): Backup {
-        val (folder, manifest) = newest() ?: throw IOException("Cocoon has no Game data backup yet")
+    private fun open(from: Pair<File, JSONObject>? = newest()): Backup {
+        val (folder, manifest) = from ?: throw IOException("Cocoon has no Game data backup yet")
         val lines = File(folder, manifest.gameData()!!.getString("file_name")).readLines().filter { it.isNotBlank() }
         val header = JSONObject(lines.first())
         if (manifest.optInt("version") != 1 || header.optString("format") != "cocoon_metadata" || header.optInt("version") != 3) {
@@ -102,9 +103,12 @@ class CocoonBackup(private val media: File) {
         )
     }
 
-    /** Everything else in the backup stays as it was. */
+    /**
+     * Everything else in the backup stays as it was. Emulators copied since Cocoon's last backup aren't in it, and
+     * restoring it would undo them, so this adds to those.
+     */
     fun setEmulators(changes: List<EmulatorPlan>, now: Date = Date()): File {
-        val backup = open()
+        val backup = open(listOfNotNull(newest(), newest("emulators")).maxByOrNull { it.second.getLong("created_at") })
         val ids = changes.associate { (it.system to it.file) to it.to!!.id }
         val games = backup.games.map { line ->
             val game = JSONObject(line)

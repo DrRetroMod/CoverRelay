@@ -68,7 +68,7 @@ class EmulatorNames(lines: Sequence<String>, private val installed: Set<String> 
         return of(frontEnd, system, extra)
             .filter { it.emulator.core == emulator.core && (emulator.core != null || it.emulator.packages.opens(wanted)) }
             // An app can be listed several times, for different kinds of game. The plain one is named after just the app.
-            .minWithOrNull(compareBy({ it.emulator.packages.indexOf(wanted).let { n -> if (n < 0) Int.MAX_VALUE else n } }, { !it.emulator.name.equals(emulator.name, ignoreCase = true) }, { !it.id.endsWith(emulator.core ?: wanted) }, { it.system != system }))
+            .minWithOrNull(compareBy({ it.emulator.packages.indexOf(wanted).let { n -> if (n < 0) Int.MAX_VALUE else n } }, { !it.emulator.name.equals(emulator.name, ignoreCase = true) }, { it.emulator.packages.size }, { !it.id.endsWith(emulator.core ?: wanted) }, { it.system != system }))
     }
 }
 
@@ -102,7 +102,8 @@ data class EmulatorPlan(
     val system: String, val file: String?, val source: Chosen, val now: Emulator?, val to: Known?, val byHand: Boolean = false, val guess: Boolean = false,
 ) {
     val from get() = source.emulator
-    val same get() = now != null && (now == to?.emulator || !byHand && now.same(from) || guess)
+    /** An ES-DE name that covers several apps may open another one later, so it only counts if there's none better. */
+    val same get() = now != null && (now == to?.emulator || !byHand && now.packages.size < 2 && now.same(from) || guess)
     val copyable get() = to != null && !same
 
     companion object {
