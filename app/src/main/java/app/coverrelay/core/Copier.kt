@@ -14,7 +14,12 @@ data class Backups(val copies: Int = 0, val bytes: Long = 0)
  * replaced and a journal. A journal line is written before the step it describes, so a run cut short by a crash
  * or a flat battery can still be undone.
  */
-class Copier(private val backups: File) {
+class Copier(
+    private val backups: File,
+    private val twins: Twins = Twins(),
+    /** Saves the first file to the second as another type of image. */
+    private val convert: (File, File, String) -> Unit = { source, target, _ -> source.copyTo(target, overwrite = true) },
+) {
 
     fun run(items: List<CopyItem>, label: String, cancelled: () -> Boolean = { false }, progress: (Int) -> Unit = {}): CopyResult {
         val run = newRun()
@@ -45,27 +50,42 @@ class Copier(private val backups: File) {
             .forEach { log(arrayOf("DIR", it.path)) }
         if (!folder.isDirectory && !folder.mkdirs()) throw IOException("Couldn't create folder ${folder.name}")
 
-        val temp = File(folder, ".coverrelay-$index.tmp")
+        val new = item.targets.mapIndexed { n, target -> target to File(folder, ".coverrelay-$index-$n.tmp") }
+        val placed = mutableListOf<File>()
         val moved = mutableListOf<Pair<File, File>>()
         try {
-            item.source.copyTo(temp, overwrite = true)
-            if (temp.length() != item.source.length()) throw IOException("The copy was incomplete")
+            new.forEach { (target, temp) -> write(item.source, temp, target.copyExtension()) }
             item.replaces.forEachIndexed { n, old ->
                 // Copying the same image again shouldn't leave two of it.
-                val keep = item.keepAs.getOrNull(n)?.takeUnless { Planner.sameImage(item.source, old) }
+                val keep = item.keepAs.getOrNull(n)?.takeUnless { twins.same(item.source, old) }
                 if (keep?.exists() == true) throw IOException("There's already a file called ${keep.name}")
                 val backup = keep ?: File(run, "$index-$n.${old.extension}")
                 log(if (keep != null) arrayOf("KEEP", old.path, keep.path) else arrayOf("OLD", old.path, backup.name))
                 move(old, backup)
                 moved += old to backup
             }
-            if (item.target.exists()) throw IOException("A file appeared there during the copy")
-            log(arrayOf("NEW", item.target.path, temp.length().toString(), temp.lastModified().toString()))
-            if (!temp.renameTo(item.target)) throw IOException("Couldn't save ${item.target.name}")
+            new.forEach { (target, temp) ->
+                if (target.exists()) throw IOException("A file appeared there during the copy")
+                log(arrayOf("NEW", target.path, temp.length().toString(), temp.lastModified().toString()))
+                if (!temp.renameTo(target)) throw IOException("Couldn't save ${target.name}")
+                placed += target
+            }
         } catch (e: Exception) {
-            temp.delete()
+            new.forEach { it.second.delete() }
+            placed.forEach { it.delete() }
             moved.forEach { (old, backup) -> if (!old.exists()) move(backup, old) }
             throw e
+        }
+    }
+
+    private fun write(source: File, temp: File, type: String) {
+        if (type == source.copyExtension() || type == source.imageType()) {
+            source.copyTo(temp, overwrite = true)
+            if (temp.length() != source.length()) throw IOException("The copy was incomplete")
+        } else {
+            convert(source, temp, type)
+            if (temp.length() == 0L) throw IOException("The converted image was empty")
+            twins.remember(source, temp)
         }
     }
 
@@ -76,13 +96,14 @@ class Copier(private val backups: File) {
 
     /** Puts everything back. Artwork changed since the run is left alone, and its backup is kept. */
     fun undo(run: File): UndoResult {
-        var undone = 0
-        var kept = 0
+        // An image saved as both a .jpg and a .png counts once.
+        val undone = mutableSetOf<String>()
+        val kept = mutableSetOf<String>()
         File(run, JOURNAL).readLines().asReversed().map { it.split('\t') }.forEach { line ->
             when (line[0]) {
                 "NEW" -> if (line.size == 4) File(line[1]).let { f ->
                     if (!f.exists()) return@let
-                    if (f.length() == line[2].toLong() && f.lastModified() == line[3].toLong() && f.delete()) undone++ else kept++
+                    if (f.length() == line[2].toLong() && f.lastModified() == line[3].toLong() && f.delete()) undone += f.path.substringBeforeLast('.') else kept += f.path.substringBeforeLast('.')
                 }
                 "OLD" -> if (line.size == 3) {
                     val backup = File(run, line[2])
@@ -100,7 +121,7 @@ class Copier(private val backups: File) {
         // Never delete a backup that couldn't be put back.
         val leftover = run.listFiles()?.any { it.name != JOURNAL && it.name != LABEL } ?: true
         if (leftover) File(run, JOURNAL).renameTo(File(run, UNDONE)) else run.deleteRecursively()
-        return UndoResult(undone, kept)
+        return UndoResult((undone - kept).size, kept.size)
     }
 
     fun backups() = Backups(runs().size, kept().sumOf { run -> run.walk().filter { it.isFile }.sumOf { it.length() } })

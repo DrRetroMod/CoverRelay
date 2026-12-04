@@ -1,7 +1,6 @@
 package app.coverrelay.core
 
 import java.io.File
-import java.io.RandomAccessFile
 import java.io.Serializable
 
 /** Where each ROM really is. iiSU and ES-DE artwork has to mirror this. */
@@ -63,7 +62,7 @@ class RomIndex(private val byName: Map<Pair<String, String>, List<Location>>, va
 
 object Planner {
     /** Every game in either front end. Most have nothing to copy, so their items are empty. */
-    fun plan(from: Library, to: Library, roms: RomIndex, kinds: Set<ArtKind>, replace: Boolean, progress: Progress = Progress()): List<GamePlan> {
+    fun plan(from: Library, to: Library, roms: RomIndex, kinds: Set<ArtKind>, replace: Boolean, progress: Progress = Progress(), twins: Twins = Twins()): List<GamePlan> {
         val layout = Layout.of(to.frontEnd)
         val claimed = HashSet<String>()
         progress.total = from.games.size
@@ -76,10 +75,11 @@ object Planner {
                 val source = game.file(kind) ?: return@mapNotNull null
                 val current = existing?.art?.get(kind).orEmpty()
                 val keepAs = layout.keepAs(kind, current, existing?.series?.get(kind).orEmpty())
-                CopyItem(kind, source, layout.target(to.root, at, kind, source.copyExtension()), current, keepAs)
+                // Front ends remember the exact filename, so new art takes the name of the art it replaces.
+                CopyItem(kind, source, current.firstOrNull() ?: layout.target(to.root, at, kind, source.copyExtension()), current, keepAs)
             }
             val items = options.filter { (kind, source, _, current) ->
-                kind in kinds && (current.isEmpty() || replace && (existing?.series?.get(kind) ?: current.take(1)).none { sameImage(source, it) }) &&
+                kind in kinds && (current.isEmpty() || replace && (existing?.series?.get(kind)?.none { twins.same(source, it) } ?: !current.all { twins.same(source, it) })) &&
                     // Two source games can land on one slot (the same title under sfc and snes). First one wins.
                     claimed.add("$kind/${at.system}/${at.subfolder}/${at.name}".lowercase())
             }
@@ -114,21 +114,5 @@ object Planner {
         // Cocoon says "genesis"; use whatever this device calls that folder.
         val sameConsole = (roms.systems + to.systems).filter { Systems.canonical(it) == at.system }
         return at.copy(system = sameConsole.firstOrNull { it == at.system } ?: sameConsole.firstOrNull() ?: at.system)
-    }
-
-    /** Compares size, then the first and last 64 KB. Compressed images that differ will differ there. */
-    internal fun sameImage(a: File, b: File): Boolean {
-        if (a.length() != b.length()) return false
-        val size = 64 * 1024
-        fun ends(f: File) = RandomAccessFile(f, "r").use { r ->
-            val head = ByteArray(minOf(size.toLong(), r.length()).toInt()).also(r::readFully)
-            r.seek(maxOf(0, r.length() - size))
-            head to ByteArray(minOf(size.toLong(), r.length()).toInt()).also(r::readFully)
-        }
-        return runCatching {
-            val (headA, tailA) = ends(a)
-            val (headB, tailB) = ends(b)
-            headA.contentEquals(headB) && tailA.contentEquals(tailB)
-        }.getOrDefault(false)
     }
 }

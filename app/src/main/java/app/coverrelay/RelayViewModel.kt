@@ -142,7 +142,8 @@ data class UiState(
 class RelayViewModel(app: Application) : AndroidViewModel(app) {
     private val storage = Storage(app)
     private val prefs = app.getSharedPreferences("relay", Context.MODE_PRIVATE)
-    private val copier = Copier(File(Environment.getExternalStorageDirectory(), "CoverRelay/backups"))
+    private val twins = Twins(File(app.filesDir, "converted"))
+    private val copier = Copier(File(Environment.getExternalStorageDirectory(), "CoverRelay/backups"), twins, ::convertImage)
     private var scan: Job? = null
     private var matching: Job? = null
     private var snapshot: Snapshot? = null
@@ -223,7 +224,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
             val plan = withContext(Dispatchers.IO) {
                 val from = read.libraries[s.from]
                 val to = read.libraries[s.to]
-                if (from == null || to == null) emptyList() else Planner.plan(from, to, read.roms, s.kinds, s.replace, progress)
+                if (from == null || to == null) emptyList() else Planner.plan(from, to, read.roms, s.kinds, s.replace, progress, twins)
             }
             ticker.cancel()
             _state.update { it.copy(roots = read.roots, picked = read.picked, games = plan, matching = null) }
@@ -389,7 +390,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
     fun stopCopy() { stopRequested = true }
 
     private fun nextStep(to: FrontEnd) = when (to) {
-        FrontEnd.COCOON -> "In Cocoon, open Settings, Library & Data, then Rescan Games."
+        FrontEnd.COCOON -> "In Cocoon, open Settings, Library & Data, then Rescan Games. If an old image still shows, close Cocoon and open it again."
         FrontEnd.IISU -> "Restart iiSU. If art is missing, run its Asset Prep again."
         FrontEnd.ESDE -> "Restart ES-DE to see the new art."
     }

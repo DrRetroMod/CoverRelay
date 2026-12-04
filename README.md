@@ -20,6 +20,7 @@ Copies your game artwork between **iiSU**, **Cocoon** and **ES-DE** on Android h
 - **Copies as much as you choose:** one image, a few, a game, a system or everything. Each game shows its images, so you tick the ones you want.
 - **Shows every game, or only the ones with something to copy.**
 - **Leaves existing art alone** unless you choose *Replace it*.
+- **Keeps filenames and types when it replaces art.** Front ends look for the exact file they know, so a PNG replacing a JPG is converted to a JPG. Both are updated if a game has both.
 - **Can undo any copy.** Files it replaces are backed up first, in `CoverRelay/backups` on internal storage.
 - **Works with a gamepad or touch**, on one screen or two.
 - **Stays offline.** It has no internet permission.

@@ -144,7 +144,7 @@ class CoreTest {
         put(cocoon, "gc/icon/A.jpg", "scraped")
         put(cocoon, "gc/icon/B.png", "same")
         assertEquals(emptySet<String>(), plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon).targets(cocoon))
-        assertEquals(setOf("gc/icon/A.png"), plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon, replace = true).targets(cocoon))
+        assertEquals(setOf("gc/icon/A.jpg"), plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon, replace = true).targets(cocoon))
     }
 
     @Test fun `replace swaps out every variant, and undo restores the original state exactly`() {
@@ -154,13 +154,36 @@ class CoreTest {
         put(cocoon, "gc/icon/A.png", "scraped png")
         val before = tree(cocoon)
         assertEquals(2, plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon, replace = true).copy().copied)
-        assertEquals(mapOf("gc/icon/A.png" to "mine", "ps2/logo/New.png" to "new logo"), tree(cocoon))
+        assertEquals(mapOf("gc/icon/A.jpg" to "mine", "gc/icon/A.png" to "mine", "ps2/logo/New.png" to "new logo"), tree(cocoon))
 
         val copier = Copier(backups)
         assertEquals(UndoResult(2, 0), copier.undo(copier.runs().single()))
         assertEquals(before, tree(cocoon))
         assertFalse(File(cocoon, "ps2").exists())
         assertTrue(copier.runs().isEmpty())
+    }
+
+    @Test fun `replaced art keeps its filename and type, whichever way it goes`() {
+        val twins = Twins(File(temp.root, "converted"))
+        val copier = Copier(backups, twins) { source, target, type -> target.writeText("$type of ${source.readText()}") }
+        fun roots(f: FrontEnd) = mapOf(FrontEnd.IISU to iisu, FrontEnd.COCOON to cocoon, FrontEnd.ESDE to esde).getValue(f)
+        fun path(f: FrontEnd, name: String, ext: String) = when (f) {
+            FrontEnd.IISU -> "gc/$name/icon.$ext"; FrontEnd.COCOON -> "gc/icon/$name.$ext"; FrontEnd.ESDE -> "gc/covers/$name.$ext"
+        }
+        for (from in FrontEnd.entries) for (to in FrontEnd.entries - from) for ((a, b) in listOf("png" to "jpg", "jpg" to "png", "webp" to "png", "png" to "png", "jpg" to "jpeg")) {
+            listOf(from, to).forEach { f -> roots(f).listFiles()!!.forEach { it.deleteRecursively() } }
+            put(roots(from), path(from, "A", a), "new art $from$to$a$b")
+            put(roots(to), path(to, "A", b), "old")
+            val replace = { Planner.plan(Layout.of(from).scan(roots(from)), Layout.of(to).scan(roots(to)), RomIndex.EMPTY, ArtKind.entries.toSet(), true, twins = twins).flatMap { it.items } }
+            assertEquals(1, copier.run(replace(), "test").copied)
+            val same = a == b || b == "jpeg"
+            assertEquals(mapOf(path(to, "A", b) to (if (same) "" else "$b of ") + "new art $from$to$a$b"), tree(roots(to)))
+            // A converted image still counts as the same art, even after a restart.
+            assertTrue(replace().isEmpty())
+            assertTrue(Twins(File(temp.root, "converted")).same(File(roots(from), path(from, "A", a)), File(roots(to), path(to, "A", b))))
+            copier.undo(copier.runs().first())
+            assertEquals(mapOf(path(to, "A", b) to "old"), tree(roots(to)))
+        }
     }
 
     @Test fun `undo leaves art changed since the copy and keeps its backup`() {
@@ -350,7 +373,7 @@ class CoreTest {
         val before = tree(iisu)
         val run = plan(FrontEnd.COCOON, cocoon, FrontEnd.IISU, iisu, replace = true).copy()
         assertEquals(
-            mapOf("gba/A/hero_1.jpg" to "new hero", "gba/A/hero_2.jpg" to "old hero_2.jpg", "gba/A/hero_3.png" to "old hero_1.png", "gba/A/icon.png" to "new icon"),
+            mapOf("gba/A/hero_1.png" to "new hero", "gba/A/hero_2.jpg" to "old hero_2.jpg", "gba/A/hero_3.png" to "old hero_1.png", "gba/A/icon.png" to "new icon"),
             tree(iisu),
         )
         // It's there now, so a second run has nothing to do.
