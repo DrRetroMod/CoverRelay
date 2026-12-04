@@ -1,11 +1,16 @@
 package app.coverrelay.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
@@ -16,9 +21,20 @@ import app.coverrelay.R
 import app.coverrelay.RelayViewModel
 import app.coverrelay.UiState
 import app.coverrelay.core.FrontEnd
+import kotlinx.coroutines.delay
 
 @Composable
 fun Logo(modifier: Modifier = Modifier) = Image(painterResource(R.drawable.logo), "CoverRelay", modifier)
+
+/** The logo, for a moment, when the app opens. Artwork is already being read behind it. */
+@Composable
+fun Opening() {
+    var showing by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(Unit) { delay(1500); showing = false }
+    AnimatedVisibility(showing, enter = EnterTransition.None, exit = fadeOut()) {
+        Box(Modifier.fillMaxSize().background(Ground).clickable(enabled = false) {}, Alignment.Center) { Logo(Modifier.fillMaxWidth(0.8f).aspectRatio(5.5f)) }
+    }
+}
 
 /** First run, step one. Also shown if access is turned off later. */
 @Composable

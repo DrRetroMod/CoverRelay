@@ -1,0 +1,10 @@
+<resources>
+    <!-- Android would show the app's icon first. Left out, so the whole logo is the first thing to appear. -->
+    <style name="Theme.CoverRelay" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenBackground">@color/ground</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+    </style>
+</resources>

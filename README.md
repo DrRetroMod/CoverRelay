@@ -17,38 +17,50 @@ Copies your game artwork between **iiSU**, **Cocoon** and **ES-DE** on Android h
 ## What it does
 
 - **Copies icons, logos, heroes, screenshots and title screens** for games that have the same ROM filename.
-- **Copies as much as you choose:** one image, a few, a game, a system or everything. Each game shows its images, so you tick the ones you want.
+- **Copies as much as you choose:** one image, a game, every icon in a system, or everything. Nothing is selected until you pick it.
 - **Shows every game, or only the ones with something to copy.**
 - **Leaves existing art alone** unless you choose *Replace it*.
 - **Keeps filenames and types when it replaces art.** Front ends look for the exact file they know, so a PNG replacing a JPG is converted to a JPG. Both are updated if a game has both.
+- **Notices changes made outside the app.** It checks your artwork each time you open it or come back to it.
 - **Can undo any copy.** Files it replaces are backed up first, in `CoverRelay/backups` on internal storage.
 - **Works with a gamepad or touch**, on one screen or two.
 - **Stays offline.** It has no internet permission.
 
-## One screen
+## Choosing what to copy
 
-Options are on the left and games are on the right.
+- **One image:** tap it. Dimmed images are already in the other front end, and tapping one replaces it there.
+- **One type of image:** tap **Icon**, **Logo**, **Hero** or **Shot** above the list. That selects it for every game listed. Art that's already there is left out unless you choose **Replace it** under **Options**.
+- **A whole game:** select the game, then tap its name.
+- **Everything listed:** choose **Select all**.
 
-<p align="center">
-  <img src="docs/single-screen.webp" width="720" alt="CoverRelay on one screen, with options on the left and games on the right. Each game shows its icon, logo, hero and screenshot.">
-</p>
-
-**Compare** shows what a game has now beside what would be copied. Here, the game gets a logo, hero and screenshot, and its icon is replaced.
-
-<p align="center">
-  <img src="docs/compare.webp" width="720" alt="A game's iiSU art beside its Cocoon art, with the note: Adds logo, hero, screenshot. Replaces icon.">
-</p>
+The middle button at the top switches system, and includes **All systems**. What you've selected in one system stays selected when you switch to another.
 
 ### Several heroes or screenshots
 
-iiSU can hold several heroes and screenshots for a game. A count like **1/3** marks those games.
+iiSU can hold several heroes and screenshots for a game. A count like **1/4** marks those. Tap the image to see them all, then choose one.
 
-- **Copying from iiSU:** select the game to see them all, then choose one of each. CoverRelay copies one, because Cocoon and ES-DE keep one per game.
+<p align="center">
+  <img src="docs/choose.webp" width="480" alt="Four heroes for one game, shown large, with a Don't copy button below.">
+</p>
+
+- **Copying from iiSU:** CoverRelay copies one of each, because Cocoon and ES-DE keep one per game.
 - **Copying to iiSU:** the new image goes first, and the ones already there stay.
+
+## One screen
+
+<p align="center">
+  <img src="docs/single-screen.webp" width="720" alt="CoverRelay on one screen. Three buttons run along the top, with the games and their images below.">
+</p>
+
+**Compare** shows what a game has now beside what would be copied. Here, the game gets a logo and hero, and its icon is replaced.
+
+<p align="center">
+  <img src="docs/compare.webp" width="720" alt="A game's iiSU art beside its Cocoon art, with the note: Adds logo, hero. Replaces icon.">
+</p>
 
 ## Two screens
 
-On dual-screen handhelds like the AYN Thor, the comparison stays on the top screen and the controls sit on the bottom one. Press X to swap them. To use only one screen, choose **One screen** under **Options**.
+On dual-screen handhelds like the AYN Thor, the comparison stays on the top screen and the controls sit on the bottom one. Press X to swap them. To use only one screen, go to **Options**, then **Screens**, and choose **One**.
 
 ## Install
 
@@ -60,19 +72,19 @@ Needs Android 11 or later.
 
 ## Your first copy
 
-1. Choose **From** and **To**.
-2. Under **How much**, choose **One game**. On a bottom screen, this is under **Options**.
-3. Pick a game and press **Y**. Check the name and the number of images, then choose **Copy**.
+1. Tap the first button at the top and choose where to copy **From** and **To**.
+2. Tap one of a game's images to select it.
+3. Press **Y**. Check the name and the number of images, then choose **Copy**.
 4. Refresh the other front end:
    - **Cocoon:** Settings → Library & Data → Rescan Games
    - **iiSU:** restart it, and run Asset Prep again if art is missing
    - **ES-DE:** restart it
 
-If it doesn't look right, choose **Undo**, or **Undo a past copy** later.
+If it doesn't look right, choose **Undo**, or **Undo a copy** under **Options** later.
 
 ### Backups
 
-Every copy can be undone until its backup is deleted. Under **Options**, choose how many copies to keep backups of: the last 5, the last 20 or all of them, which is the default. **Delete backups** clears them all.
+Every copy can be undone until its backup is deleted. Under **Options**, choose how many copies to keep backups of: the last 5, the last 20 or all of them, which is the default. **Delete** clears them all.
 
 > [!CAUTION]
 > A backup holds the only copy of any art that was replaced. Once it's deleted, that art is gone.
@@ -86,7 +98,7 @@ Every copy can be undone until its backup is deleted. Under **Options**, choose 
 | X | Compare, or swap screens if you have two |
 | Y | Copy |
 | L1, R1 | Previous or next system |
-| L3 | Select or deselect every game in the system |
+| L3 | Select or deselect everything listed |
 
 ## Where the art goes
 
@@ -98,7 +110,7 @@ Every copy can be undone until its backup is deleted. Under **Options**, choose 
 | Screenshot | `slide_1` | `screenshot_gameplay/` | `screenshots/` |
 | Title screen | – | `screenshot_title/` | `titlescreens/` |
 
-CoverRelay finds each front end's folder itself. You can change it later under **Folders**.
+CoverRelay finds each front end's folder itself. You can change it later under **Options**.
 
 Front ends don't always agree on system names. Cocoon files `megadrive` under `genesis` and `sfc` under `snes`, for example, and CoverRelay translates them. The full list is in [`Systems.kt`](app/src/main/java/app/coverrelay/core/Systems.kt).
 

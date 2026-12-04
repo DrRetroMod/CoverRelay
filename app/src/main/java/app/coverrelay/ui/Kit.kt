@@ -22,6 +22,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -29,6 +31,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.coverrelay.UiState
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import java.io.File
 import app.coverrelay.core.FrontEnd
 
 val Ground = Color(0xFF12171A)
@@ -52,8 +57,18 @@ val FrontEnd.color: Color
 @Composable
 fun RelayTheme(s: UiState, content: @Composable () -> Unit) {
     MaterialTheme(darkColorScheme(primary = if (s.access && s.ready) s.to.color else Brand, onPrimary = Ground, background = Ground, surface = Panel, onSurface = Ink)) {
-        Surface(Modifier.fillMaxSize(), color = Ground, contentColor = Ink, content = content)
+        CompositionLocalProvider(LocalReads provides s.reads) { Surface(Modifier.fillMaxSize(), color = Ground, contentColor = Ink, content = content) }
     }
+}
+
+private val LocalReads = compositionLocalOf { 0 }
+
+/** A picture straight from its file. Each time storage is read, it checks whether the file has been replaced. */
+@Composable
+fun Art(file: File, name: String?, modifier: Modifier, scale: ContentScale) {
+    val (context, reads) = LocalContext.current to LocalReads.current
+    val request = remember(file, reads) { ImageRequest.Builder(context).data(file).setParameter("reads", reads, memoryCacheKey = null).build() }
+    AsyncImage(request, name, modifier, contentScale = scale)
 }
 
 @Composable

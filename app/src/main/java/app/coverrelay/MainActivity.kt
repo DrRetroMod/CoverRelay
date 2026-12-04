@@ -1,6 +1,7 @@
 package app.coverrelay
 
 import android.annotation.SuppressLint
+import android.app.ActivityOptions
 import android.app.Presentation
 import android.content.Intent
 import android.graphics.Color
@@ -25,6 +26,7 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.coverrelay.ui.Controls
+import app.coverrelay.ui.Opening
 import app.coverrelay.ui.RelayTheme
 import app.coverrelay.ui.Showcase
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -48,7 +50,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         setContent {
             val s by vm.state.collectAsStateWithLifecycle()
-            RelayTheme(s) { if (s.dual && s.controlsOnSecond) Showcase(s) else Controls(s, vm, ::openAccessSetting) }
+            RelayTheme(s) {
+                if (s.dual && s.controlsOnSecond) Showcase(s) else Controls(s, vm, ::openAccessSetting)
+                Opening()
+            }
         }
         lifecycleScope.launch {
             // Posted, because the tap that changes this may come from the screen about to close.
@@ -92,6 +97,10 @@ class MainActivity : ComponentActivity() {
         val other = available.takeIf { vm.state.value.useSecond }
         if (second?.display?.displayId != other?.displayId) {
             second?.dismiss()
+            // The other screen still has the gamepad, if that's where one screen was chosen. This takes it back.
+            if (second != null && other == null && available != null) {
+                startActivity(Intent(this, javaClass), ActivityOptions.makeBasic().setLaunchDisplayId(here).toBundle())
+            }
             second = other?.let { runCatching { SecondScreen(it).apply { show() } }.getOrNull() }
         }
         vm.setDual(second != null, available != null)

@@ -1,6 +1,5 @@
 package app.coverrelay.core
 
-import app.coverrelay.Scope
 import app.coverrelay.UiState
 import org.junit.Assert.*
 import org.junit.Rule
@@ -20,8 +19,8 @@ class CoreTest {
 
     private fun plan(
         from: FrontEnd, a: File, to: FrontEnd, b: File, replace: Boolean = false,
-        roms: RomIndex = RomIndex.EMPTY, kinds: Set<ArtKind> = ArtKind.entries.toSet(),
-    ) = Planner.plan(Layout.of(from).scan(a), Layout.of(to).scan(b), roms, kinds, replace)
+        roms: RomIndex = RomIndex.EMPTY,
+    ) = Planner.plan(Layout.of(from).scan(a), Layout.of(to).scan(b), roms, replace)
 
     private fun List<GamePlan>.targets(root: File) = flatMap { it.items }.map { it.target.relativeTo(root).path }.toSet()
     private fun List<GamePlan>.copy() = Copier(backups).run(flatMap { it.items }, "test")
@@ -174,7 +173,7 @@ class CoreTest {
             listOf(from, to).forEach { f -> roots(f).listFiles()!!.forEach { it.deleteRecursively() } }
             put(roots(from), path(from, "A", a), "new art $from$to$a$b")
             put(roots(to), path(to, "A", b), "old")
-            val replace = { Planner.plan(Layout.of(from).scan(roots(from)), Layout.of(to).scan(roots(to)), RomIndex.EMPTY, ArtKind.entries.toSet(), true, twins = twins).flatMap { it.items } }
+            val replace = { Planner.plan(Layout.of(from).scan(roots(from)), Layout.of(to).scan(roots(to)), RomIndex.EMPTY, true, twins = twins).flatMap { it.items } }
             assertEquals(1, copier.run(replace(), "test").copied)
             val same = a == b || b == "jpeg"
             assertEquals(mapOf(path(to, "A", b) to (if (same) "" else "$b of ") + "new art $from$to$a$b"), tree(roots(to)))
@@ -308,17 +307,35 @@ class CoreTest {
         assertEquals(listOf("Done" to 0, "Emerald" to 1, "Extra" to 0, "Marble" to 2), games.map { it.target.name to it.items.size })
     }
 
-    @Test fun `select all only touches the system on screen`() {
-        put(iisu, "gba/A/icon.png")
-        put(iisu, "gba/B/icon.png")
-        put(iisu, "gc/C/icon.png")
-        val start = UiState(games = plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon), pickedSystem = "gba", excluded = setOf("gc//C", "gba//A"))
-        assertEquals(listOf("B"), start.chosen.map { it.target.name })
-        val all = start.toggleAll()
-        assertEquals(listOf("A", "B"), all.chosen.map { it.target.name })
-        val none = all.toggleAll()
-        assertTrue(none.chosen.isEmpty())
-        assertEquals(setOf("gc//C", "gba//A", "gba//B"), none.excluded)
+    private val UiState.every get() = availableKinds.toSet()
+
+    @Test fun `nothing is selected at first, and selecting a kind covers the games on screen`() {
+        listOf("gba/A", "gba/B", "gc/C").forEach { put(iisu, "$it/icon.png"); put(iisu, "$it/title.png") }
+        put(cocoon, "gba/icon/B.png", "old")
+        val start = UiState(games = plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon), pickedSystem = "gba")
+        assertTrue(start.items.isEmpty())
+        fun UiState.names() = items.map { "${it.kind.label} ${it.target.nameWithoutExtension}" }
+
+        // Art that's already there isn't picked by accident.
+        val icons = start.toggle(setOf(ArtKind.ICON))
+        assertEquals(listOf("Icon A"), icons.names())
+        assertEquals(mapOf(ArtKind.ICON to true, ArtKind.LOGO to false), icons.columns)
+        assertTrue(icons.toggle(setOf(ArtKind.ICON)).items.isEmpty())
+        // Another system's ticks stay.
+        val both = icons.copy(pickedSystem = "gc").toggle(setOf(ArtKind.ICON))
+        assertEquals(listOf("Icon A", "Icon C"), both.names())
+        assertEquals(listOf("Icon A"), both.toggle(setOf(ArtKind.ICON)).names())
+        // Every system at once.
+        assertEquals(listOf("Icon A", "Icon C"), start.copy(everySystem = true).toggle(setOf(ArtKind.ICON)).names())
+        // Select all, from some already selected, then none.
+        val all = icons.toggle(icons.every)
+        assertEquals(listOf("Icon A", "Logo A", "Logo B"), all.names())
+        assertTrue(all.allTicked)
+        assertTrue(all.toggle(all.every).items.isEmpty())
+        // A gap that's filled in the meantime isn't then replaced. An explicit replacement stays.
+        val replaceB = all.toggleImage(all.games.single { it.target.name == "B" }, ArtKind.ICON)
+        put(cocoon, "gba/icon/A.png", "just added")
+        assertEquals(listOf("Logo A", "Icon B", "Logo B"), replaceB.matched(plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon)).names())
     }
 
     @Test fun `single images can be picked, even over existing art`() {
@@ -326,27 +343,19 @@ class CoreTest {
         listOf("icon", "logo", "hero").forEach { put(cocoon, "gba/$it/Full.png", "old $it") }
         val start = UiState(games = plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon))
         val (full, new) = start.games
-        assertEquals(3, start.items.size)
 
         val one = start.toggleImage(full, ArtKind.HERO)
-        assertEquals(listOf(ArtKind.HERO), one.ticked(full).map { it.kind })
-        assertEquals("old hero", one.ticked(full).single().replaces.single().readText())
+        assertEquals(listOf(ArtKind.HERO), one.items.map { it.kind })
+        assertEquals("old hero", one.items.single().replaces.single().readText())
         assertEquals(listOf(ArtKind.ICON, ArtKind.HERO), one.toggleImage(full, ArtKind.ICON).ticked(full).map { it.kind })
-        assertTrue(one.toggleImage(full, ArtKind.HERO).ticked(full).isEmpty())
+        assertTrue(one.toggleImage(full, ArtKind.HERO).items.isEmpty())
 
-        // A whole game, off and on again. With nothing missing, that means replacing all of it.
+        // A whole game, on and off again. With nothing missing, that means replacing all of it.
         assertEquals(3, start.toggleGame(full).ticked(full).size)
-        assertTrue(start.toggleGame(full).toggleGame(full).ticked(full).isEmpty())
-        assertTrue(start.toggleGame(new).ticked(new).isEmpty())
-        assertEquals(3, start.toggleGame(new).toggleGame(new).ticked(new).size)
+        assertTrue(start.toggleGame(full).toggleGame(full).items.isEmpty())
+        assertEquals(3, start.toggleGame(new).items.size)
         // Select all never starts replacing things by itself.
-        assertTrue(start.toggleAll().toggleAll().ticked(full).isEmpty())
-
-        val oneGame = start.copy(scope = Scope.GAME, focused = full.id)
-        assertTrue(oneGame.items.isEmpty())
-        assertEquals(1, oneGame.toggleImage(full, ArtKind.LOGO).items.size)
-        assertEquals(3, oneGame.toggleGame(full).items.size)
-        assertEquals(3, oneGame.toggleGame(new).items.size)
+        assertTrue(start.toggle(start.every).ticked(full).isEmpty())
     }
 
     @Test fun `changing From or To keeps the game and system`() {
@@ -366,7 +375,7 @@ class CoreTest {
         val through = start.route(FrontEnd.ESDE, FrontEnd.IISU).matched(emptyList()).route(FrontEnd.COCOON, FrontEnd.IISU).matched(toIisu)
         assertEquals("megadrive" to "B", through.system to through.game!!.target.name)
         // Every system stays every system.
-        val all = start.copy(scope = Scope.ALL, pickedSystem = null).route(FrontEnd.COCOON, FrontEnd.IISU).matched(toIisu)
+        val all = start.copy(everySystem = true).route(FrontEnd.COCOON, FrontEnd.IISU).matched(toIisu)
         assertEquals(null to "B", all.system to all.game!!.target.name)
         // Reading storage again moves nothing.
         assertEquals("psx", back.copy(pickedSystem = "psx").matched(toIisu).system)
@@ -384,9 +393,9 @@ class CoreTest {
         val second = start.choose(game, ArtKind.HERO, heroes[1])
         assertEquals(heroes[1], second.hero()!!.source)
         assertEquals("A.jpg", second.hero()!!.target.name)
-        assertEquals(2, second.items.size)
-        assertNull(second.choose(game, ArtKind.HERO, heroes[1]).hero())
-        assertEquals(heroes[2], second.choose(game, ArtKind.HERO, heroes[1]).choose(game, ArtKind.HERO, heroes[2]).hero()!!.source)
+        assertEquals(1, second.items.size)
+        assertEquals(heroes[2], second.choose(game, ArtKind.HERO, heroes[2]).hero()!!.source)
+        assertNull(second.toggleImage(game, ArtKind.HERO).hero())
     }
 
     @Test fun `art copied into iiSU goes first, the rest stay, and undo restores the order`() {

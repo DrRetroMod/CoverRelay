@@ -17,7 +17,6 @@ import app.coverrelay.UiState
 import app.coverrelay.core.ArtKind
 import app.coverrelay.core.FrontEnd
 import app.coverrelay.core.GamePlan
-import coil.compose.AsyncImage
 import java.io.File
 
 /** The focused game's artwork, large: what it has now beside what is being copied over. */
@@ -33,7 +32,7 @@ fun Showcase(s: UiState, modifier: Modifier = Modifier) {
         return
     }
     Box(modifier.fillMaxSize()) {
-        (s.source(game, ArtKind.HERO) ?: game.existing?.file(ArtKind.HERO))?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        (s.source(game, ArtKind.HERO) ?: game.existing?.file(ArtKind.HERO))?.let { Art(it, null, Modifier.fillMaxSize(), ContentScale.Crop) }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x9912171A), Color(0xF212171A)))))
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp), Arrangement.spacedBy(12.dp)) {
             Column {
@@ -89,13 +88,14 @@ private fun Side(frontEnd: FrontEnd, caption: String, art: (ArtKind) -> File?, m
 fun Slot(name: String, file: File?, modifier: Modifier) {
     Box(modifier.clip(Soft).background(if (file == null) Raised.copy(alpha = 0.6f) else Color.Transparent), Alignment.Center) {
         if (file == null) Label("No $name", Modifier.padding(4.dp), Muted, 12)
-        else AsyncImage(file, name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        else Art(file, name, Modifier.fillMaxSize(), ContentScale.Fit)
     }
 }
 
 fun describe(game: GamePlan, s: UiState): String {
     val items = s.ticked(game)
-    if (items.isEmpty()) return if (game.source.art.isEmpty()) "Only in ${s.to.label}" else if (game.items.isEmpty()) "Nothing missing" else "Not selected"
+    if (items.isEmpty()) return if (game.source.art.isEmpty()) "Only in ${s.to.label}" else if (game.options.all { it.replaces.isNotEmpty() }) "Nothing missing" else
+        "${s.to.label} is missing ${game.options.filter { it.replaces.isEmpty() }.joinToString(", ") { it.kind.label.lowercase() }}"
     fun names(replacing: Boolean) = items.filter { (it.replaces.isNotEmpty() && it.keepAs.isEmpty()) == replacing }.joinToString(", ") { it.kind.label.lowercase() }
     return listOfNotNull(
         names(false).takeIf { it.isNotEmpty() }?.let { "Adds $it" },
