@@ -1,11 +1,68 @@
 # CoverRelay
 
-Copies game artwork between iiSU, Cocoon and ES-DE on Android handhelds, in any direction. Works on one screen or two (AYN Thor and similar).
+Copies your game artwork between **iiSU**, **Cocoon** and **ES-DE** on Android handhelds, in any direction. If you've spent hours getting the art right in one front end, you don't have to do it again in the next.
 
-- Copies one game, one system or everything. One system is the default.
-- **Keep it** (the default) only fills gaps. **Replace it** overwrites, after backing up the old files.
-- Every copy can be undone. Backups are in `CoverRelay/backups` on internal storage.
-- No internet permission.
+<p align="center">
+  <img src="docs/dual-screen.webp" width="720" alt="CoverRelay on two screens. The top screen compares a game's art in iiSU and Cocoon. The bottom screen has the controls and the list of games.">
+</p>
+
+> **Early version.** Tested in an Android emulator with a real artwork library, but not yet on a handheld. Start with one game.
+
+## What it does
+
+- **Copies icons, logos, heroes, screenshots and title screens** for games that have the same ROM filename.
+- **Copies as much as you choose:** one game, one system or everything. One system is the default.
+- **Leaves existing art alone** unless you choose *Replace it*.
+- **Can undo any copy.** Files it replaces are backed up first, in `CoverRelay/backups` on internal storage.
+- **Works with a gamepad or touch**, on one screen or two.
+- **Stays offline.** It has no internet permission.
+
+## One screen
+
+Options are on the left and games are on the right.
+
+<p align="center">
+  <img src="docs/single-screen.webp" width="720" alt="CoverRelay on one screen, with options on the left and a list of GameCube games on the right.">
+</p>
+
+**Compare** shows what a game has now beside what would be copied. Here, *Replace it* would change only the icon.
+
+<p align="center">
+  <img src="docs/compare.webp" width="720" alt="A Zelda game's iiSU art beside its Cocoon art, with the note: Replaces icon.">
+</p>
+
+## Two screens
+
+On dual-screen handhelds like the AYN Thor, the comparison stays on the top screen and the controls sit on the bottom one. Press X to swap them.
+
+## Install
+
+Needs Android 11 or later.
+
+1. Copy the CoverRelay APK to your device and open it. There's no download yet, so [build it](#build) first.
+2. Turn on **All files access** when it asks. Front ends keep their art in their own folders, and this lets CoverRelay reach them.
+
+## Your first copy
+
+1. Choose **From** and **To**.
+2. Under **How much**, choose **One game**. On a bottom screen, this is under **Options**.
+3. Pick a game and press **Y**. Check the name and the number of images, then choose **Copy**.
+4. Refresh the other front end:
+   - **Cocoon:** Settings → Library & Data → Rescan Games
+   - **iiSU:** restart it, and run Asset Prep again if art is missing
+   - **ES-DE:** restart it
+
+If it doesn't look right, choose **Undo**, or **Undo a past copy** later.
+
+## Controls
+
+| Button | Does |
+|---|---|
+| D-pad, A | Move, select |
+| B | Back |
+| X | Compare, or swap screens if you have two |
+| Y | Copy |
+| L1, R1 | Previous or next system |
 
 ## Where the art goes
 
@@ -15,14 +72,24 @@ Copies game artwork between iiSU, Cocoon and ES-DE on Android handhelds, in any 
 | Logo | `title` | `logo/` | `marquees/` |
 | Hero | `hero_1` | `hero/` | `fanart/` |
 | Screenshot | `slide_1` | `screenshot_gameplay/` | `screenshots/` |
-| Title screen | | `screenshot_title/` | `titlescreens/` |
+| Title screen | – | `screenshot_title/` | `titlescreens/` |
 
-Games are matched by ROM filename. Cocoon files some systems under its own names (`megadrive` is `genesis`, `sfc` is `snes`); see `core/Systems.kt`.
+CoverRelay finds each front end's folder itself. If it can't, choose it under **Folders**.
+
+Front ends don't always agree on system names. Cocoon files `megadrive` under `genesis` and `sfc` under `snes`, for example, and CoverRelay translates them. The full list is in [`Systems.kt`](app/src/main/java/app/coverrelay/core/Systems.kt).
 
 ## Build
+
+Needs JDK 17 and the Android SDK.
 
 ```
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
-Needs Android 11 or later. The two-pane, controller-first layout was inspired by [Mimir](https://github.com/ItsRetroPup/Mimir) (MIT). No Mimir code or art is used.
+The APK is saved in `app/build/outputs/apk/debug`.
+
+## Credits
+
+The controller-first layout was inspired by [Mimir](https://github.com/ItsRetroPup/Mimir) by RetroPup (MIT). No Mimir code or art is used.
+
+CoverRelay isn't affiliated with iiSU, Cocoon or ES-DE. Game artwork in the screenshots belongs to its owners.
