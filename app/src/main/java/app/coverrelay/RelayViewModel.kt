@@ -28,6 +28,8 @@ sealed interface Overlay {
     data object Compare : Overlay
     data object History : Overlay
     data class Undo(val run: File, val label: String) : Overlay
+    /** [keep] newest copies stay. */
+    data class DeleteBackups(val keep: Int) : Overlay
     data class Browse(val frontEnd: FrontEnd, val dir: File?) : Overlay
     data class StartHere(val frontEnd: FrontEnd, val dir: File, val root: File) : Overlay
 }
@@ -65,6 +67,9 @@ data class UiState(
     val picks: Map<String, Set<ArtKind>> = emptyMap(),
     /** Which hero or screenshot to use, for games with several. */
     val choices: Map<String, Map<ArtKind, File>> = emptyMap(),
+    /** How many copies to keep backups of. 0 keeps them all. */
+    val keepCopies: Int = 0,
+    val backups: Backups = Backups(),
     val focused: String? = null,
     val overlay: Overlay? = null,
     val dual: Boolean = false,
@@ -153,6 +158,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
             scope = Scope.entries.firstOrNull { it.name == prefs.getString("scope", null) } ?: Scope.SYSTEM,
             useSecond = prefs.getBoolean("useSecond", true),
             showAll = prefs.getBoolean("showAll", true),
+            keepCopies = prefs.getInt("keepCopies", 0),
             controlsOnSecond = prefs.getBoolean("controlsOnSecond", true),
         ),
     )
@@ -165,6 +171,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         val access = Environment.isExternalStorageManager()
         _state.update { it.copy(access = access) }
+        if (access) measureBackups()
         // A read already under way carries on, or leaving and coming back would start it again.
         if (access && copy?.isActive != true && scan?.isActive != true) rescan()
     }
@@ -364,12 +371,14 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
                         _state.update { if (it.overlay is Overlay.Copying) it.copy(overlay = Overlay.Copying(done, items.size)) else it }
                     }
                 }.getOrElse { return@withContext Overlay.Message("The copy didn't start", it.message ?: "Unknown error") }
+                if (result.run != null && s.keepCopies > 0) copier.trim(s.keepCopies, result.run)
                 val failed = result.failures.takeIf { it.isNotEmpty() }?.let { f ->
                     "\n\n${f.size} failed. First: ${f[0].file.name}, ${f[0].reason}."
                 }.orEmpty()
                 Overlay.Message("${images(result.copied)} copied to ${s.to.label}", nextStep(s.to) + failed, result.run)
             }
             show(message)
+            measureBackups()
             // The chosen images are done. Ones left out on purpose stay out.
             val copied = s.chosen.map { it.id }.toSet()
             if (message.undo != null) _state.update { it.copy(picks = it.picks.mapValues { (id, kinds) -> if (id in copied) emptySet() else kinds }) }
@@ -394,7 +403,32 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
             show(result.fold({
                 Overlay.Message("Copy undone", "${images(it.undone)} taken back." + if (it.kept > 0) " ${it.kept} had changed since, so they were left alone." else "")
             }, { Overlay.Message("Couldn't undo everything", it.message ?: "Unknown error") }))
+            measureBackups()
             rescan(roms = false)
+        }
+    }
+
+    private fun measureBackups() = viewModelScope.launch {
+        val backups = withContext(Dispatchers.IO) { copier.backups() }
+        _state.update { it.copy(backups = backups) }
+    }
+
+    /** Asks first if this would delete any. */
+    fun keepCopies(keep: Int) {
+        if (keep > 0 && _state.value.backups.copies > keep) return show(Overlay.DeleteBackups(keep))
+        prefs.edit().putInt("keepCopies", keep).apply()
+        _state.update { it.copy(keepCopies = keep) }
+    }
+
+    /** Keeps the newest [keep] copies from now on, or with 0 deletes every backup there is now. */
+    fun deleteBackups(keep: Int) {
+        if (copy?.isActive == true) return
+        copy = viewModelScope.launch {
+            val deleted = withContext(Dispatchers.IO) { if (keep > 0) copier.trim(keep) else copier.clear() }
+            val backups = withContext(Dispatchers.IO) { copier.backups() }
+            _state.update { it.copy(backups = backups) }
+            if (keep > 0) keepCopies(keep)
+            show(if (deleted) null else Overlay.Message("Some backups weren't deleted", "You can delete them yourself in CoverRelay/backups."))
         }
     }
 }

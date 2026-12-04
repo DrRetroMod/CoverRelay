@@ -202,6 +202,30 @@ class CoreTest {
         assertTrue(result.cancelled)
     }
 
+    @Test fun `old backups can be trimmed or cleared, and only those`() {
+        val copier = Copier(backups)
+        val runs = listOf("A", "B", "C").map { name ->
+            put(iisu, "gba/$name/icon.png", "new $name")
+            put(cocoon, "gba/icon/$name.png", "old $name")
+            plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon, replace = true).copy().run!!.also { Thread.sleep(5) }
+        }
+        put(backups, "mine/photo.png")
+        assertEquals(3, copier.backups().copies)
+        assertTrue(copier.trim(2))
+        assertEquals(listOf(runs[2], runs[1]), copier.runs())
+        copier.undo(runs[2])
+        assertEquals("old C", tree(cocoon)["gba/icon/C.png"])
+        assertEquals("new A", tree(cocoon)["gba/icon/A.png"])
+        assertTrue(copier.runs() == listOf(runs[1]))
+        put(backups, "2999-01-01-000000-000/journal.txt")
+        assertTrue(copier.trim(1, latest = runs[1]))
+        assertEquals(listOf(runs[1]), copier.runs())
+        assertTrue(copier.clear())
+        assertEquals(Backups(), copier.backups())
+        assertEquals(setOf("mine/photo.png", ".nomedia"), tree(backups).keys)
+        assertEquals("new B", tree(cocoon)["gba/icon/B.png"])
+    }
+
     @Test fun `finds the media folder from any sensible pick`() {
         val consoles = File(temp.root, "com.iisulauncher/iiSULauncher/assets/media/roms/consoles").apply { mkdirs() }
         generateSequence(consoles) { it.parentFile }.take(6).forEach { assertEquals(consoles, IisuLayout.resolveRoot(it)) }

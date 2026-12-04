@@ -6,6 +6,8 @@ import java.io.IOException
 data class Failure(val file: File, val reason: String)
 data class CopyResult(val copied: Int, val failures: List<Failure>, val cancelled: Boolean, val run: File?)
 data class UndoResult(val undone: Int, val kept: Int)
+/** How many copies can be undone, and the space their backups take. */
+data class Backups(val copies: Int = 0, val bytes: Long = 0)
 
 /**
  * Copies artwork so that every run can be undone. Each run gets a folder under [backups] with the files it
@@ -97,8 +99,29 @@ class Copier(private val backups: File) {
         }
         // Never delete a backup that couldn't be put back.
         val leftover = run.listFiles()?.any { it.name != JOURNAL && it.name != LABEL } ?: true
-        if (leftover) File(run, JOURNAL).renameTo(File(run, "journal-undone.txt")) else run.deleteRecursively()
+        if (leftover) File(run, JOURNAL).renameTo(File(run, UNDONE)) else run.deleteRecursively()
         return UndoResult(undone, kept)
+    }
+
+    fun backups() = Backups(runs().size, kept().sumOf { run -> run.walk().filter { it.isFile }.sumOf { it.length() } })
+
+    /**
+     * Deletes the oldest copies' backups, so only the newest [keep] copies can still be undone. False if some wouldn't go.
+     * [latest] always stays, even if the clock was wrong and others look newer.
+     */
+    fun trim(keep: Int, latest: File? = null): Boolean = runs().sortedByDescending { it == latest }.drop(keep).map(::delete).all { it }
+
+    /** Deletes every backup, including art an undo couldn't put back. */
+    fun clear(): Boolean = kept().map(::delete).all { it }
+
+    /** Only folders made here, in case anything else has been put among them. */
+    private fun kept() = backups.listFiles()?.filter { File(it, JOURNAL).isFile || File(it, UNDONE).isFile }.orEmpty()
+
+    private fun delete(run: File): Boolean {
+        // The journal goes first. Undoing with only some of the backups left would lose art.
+        val journal = File(run, JOURNAL)
+        if (journal.exists() && !journal.renameTo(File(run, UNDONE))) return false
+        return run.deleteRecursively()
     }
 
     private fun newRun(): File {
@@ -118,5 +141,5 @@ class Copier(private val backups: File) {
         if (!from.delete()) { to.delete(); throw IOException("Couldn't replace ${from.name}") }
     }
 
-    private companion object { const val JOURNAL = "journal.txt"; const val LABEL = "label.txt" }
+    private companion object { const val JOURNAL = "journal.txt"; const val UNDONE = "journal-undone.txt"; const val LABEL = "label.txt" }
 }

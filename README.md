@@ -69,8 +69,12 @@ Needs Android 11 or later.
 
 If it doesn't look right, choose **Undo**, or **Undo a past copy** later.
 
+### Backups
+
+Every copy can be undone until its backup is deleted. Under **Options**, choose how many copies to keep backups of: the last 5, the last 20 or all of them, which is the default. **Delete backups** clears them all.
+
 > [!CAUTION]
-> Don't delete `CoverRelay/backups` while you might still want to undo a copy. It holds the only copy of any art that was replaced.
+> A backup holds the only copy of any art that was replaced. Once it's deleted, that art is gone.
 
 ## Controls
 

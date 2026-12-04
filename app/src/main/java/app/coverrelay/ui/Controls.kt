@@ -140,7 +140,19 @@ private fun Options(s: UiState, vm: RelayViewModel) {
                 Label(s.roots[f]?.path?.removePrefix("/storage/emulated/0/") ?: "Not found. Choose it", Modifier.weight(1f), Muted, 12, lines = 2)
             }
         }
-        Choice("Undo a past copy", false, Modifier.fillMaxWidth()) { vm.show(Overlay.History) }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row {
+            Label("Keep backups of", Modifier.weight(1f), Muted)
+            if (s.backups.bytes > 0) Label("${size(s.backups.bytes)} used", color = Muted)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(5 to "Last 5", 20 to "Last 20", 0 to "All copies").forEach { (n, text) -> Choice(text, s.keepCopies == n, Modifier.weight(1f)) { vm.keepCopies(n) } }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Choice("Undo a past copy", false, Modifier.weight(1f)) { vm.show(Overlay.History) }
+            if (s.backups.bytes > 0) Choice("Delete backups", false, Modifier.weight(1f)) { vm.show(Overlay.DeleteBackups(0)) }
+        }
     }
 }
 
@@ -347,6 +359,19 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Action("Undo it") { vm.undo(overlay.run) }
                         Action("Cancel", Modifier.focusRequester(first), primary = false) { vm.show(Overlay.History) }
+                    }
+                }
+                is Overlay.DeleteBackups -> {
+                    val old = s.backups.copies - overlay.keep
+                    Label(if (overlay.keep == 0) "Delete all backups?" else "Keep only the last ${overlay.keep}?", size = 20, bold = true)
+                    Label(if (overlay.keep == 0) "This frees ${size(s.backups.bytes)}. The art in your front ends stays as it is." else "Older backups are deleted now, and after each new copy.", color = Muted, lines = 3)
+                    Warning(
+                        if (overlay.keep == 0) "You won't be able to undo past copies or get back any art they replaced."
+                        else "You won't be able to undo ${if (old == 1) "the oldest copy" else "the $old oldest copies"} or get back any art ${if (old == 1) "it" else "they"} replaced.",
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Action(if (overlay.keep == 0) "Delete" else "Keep last ${overlay.keep}") { vm.deleteBackups(overlay.keep) }
+                        Action("Cancel", Modifier.focusRequester(first), primary = false) { vm.back() }
                     }
                 }
                 is Overlay.Browse -> {
