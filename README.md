@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-Copies your game artwork between **iiSU**, **Cocoon**, **ES-DE** and **RetroHrai!** on Android handhelds, in any direction. If you've spent hours getting the art right in one front end, you don't have to do it again in the next.
+Copies your game artwork between **iiSU**, **Cocoon**, **ES-DE** and **RetroHrai!** on Android handhelds, in any direction. If you've spent hours getting the art right in one front end, you don't have to do it again in the next. It can copy your [emulator choices](#copying-emulators) too.
 
 <p align="center">
   <img src="docs/dual-screen.webp" width="720" alt="CoverRelay on two screens. The top screen compares a game's art in iiSU and Cocoon. The bottom screen has the controls and the games, each with its images to tick.">
