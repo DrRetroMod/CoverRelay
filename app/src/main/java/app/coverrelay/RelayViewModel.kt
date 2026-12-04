@@ -20,11 +20,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.DateFormat
 
 sealed interface Overlay {
     data object Confirm : Overlay
     data class Copying(val done: Int, val total: Int) : Overlay
-    data class Message(val title: String, val body: String, val undo: File? = null) : Overlay
+    /** [cocoon] offers help with art Cocoon doesn't show. */
+    data class Message(val title: String, val body: String, val undo: File? = null, val cocoon: Boolean = false) : Overlay
+    /** [made] is when Cocoon last made a backup. */
+    data class CocoonArt(val made: String?) : Overlay
     data object Compare : Overlay
     data object Route : Overlay
     data object Systems : Overlay
@@ -210,6 +214,8 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
         val access = Environment.isExternalStorageManager()
         _state.update { it.copy(access = access) }
         if (access) measureBackups()
+        // They may be back from making the backup it asked for.
+        if (_state.value.overlay is Overlay.CocoonArt) showCocoonArt()
         if (!access || copy?.isActive == true) return
         // A read already under way carries on, or leaving and coming back would start it again. It may have
         // missed what changed in between, so another follows it.
@@ -420,7 +426,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
                 }.orEmpty()
                 val skipped = if (result.skipped > 0) "${images(result.skipped)} skipped, because ${s.to.label} already has the same art." else ""
                 if (result.copied == 0 && result.skipped > 0) Overlay.Message("Nothing needed copying", skipped + failed)
-                else Overlay.Message("${images(result.copied)} copied to ${s.to.label}", listOf(nextStep(s.to), skipped).filter { it.isNotEmpty() }.joinToString("\n\n") + failed, result.run)
+                else Overlay.Message("${images(result.copied)} copied to ${s.to.label}", listOf(nextStep(s.to), skipped).filter { it.isNotEmpty() }.joinToString("\n\n") + failed, result.run, cocoon = s.to == FrontEnd.COCOON && result.copied > 0)
             }
             show(message)
             measureBackups()
@@ -433,9 +439,32 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
     fun stopCopy() { stopRequested = true }
 
     private fun nextStep(to: FrontEnd) = when (to) {
-        FrontEnd.COCOON -> "In Cocoon, open Settings, Library & Data, then Rescan Games. If an old image still shows, close Cocoon and open it again."
+        FrontEnd.COCOON -> "In Cocoon, open Settings, Library & Data, then Rescan Games. Games you haven't scraped in Cocoon need one more step, under Art not showing."
         FrontEnd.IISU -> "Restart iiSU. If art is missing, run its Asset Prep again."
         FrontEnd.ESDE -> "Restart ES-DE to see the new art."
+    }
+
+    private fun cocoonBackup() = _state.value.roots[FrontEnd.COCOON]?.let(::CocoonBackup)
+
+    fun showCocoonArt() {
+        viewModelScope.launch {
+            val made = withContext(Dispatchers.IO) { runCatching { cocoonBackup()?.made() }.getOrNull() }
+            show(Overlay.CocoonArt(made?.let { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(it) }))
+        }
+    }
+
+    fun addCocoonArt() {
+        if (copy?.isActive == true) return
+        copy = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { cocoonBackup()!!.addArt() } }
+            show(result.fold({
+                if (it.games == 0) Overlay.Message("Nothing to add", "Cocoon already lists all the art in its folder. If you've just copied some, make a new backup in Cocoon and try again.")
+                else Overlay.Message(
+                    "Backup ready", "It adds ${images(it.images)} for ${if (it.games == 1) "1 game" else "${it.games} games"}.\n\n" +
+                        "Now restore it in Cocoon: Settings, Library & Data, Backup. Choose the newest one, and only Game data.",
+                )
+            }, { Overlay.Message("The backup wasn't made", it.message ?: "Unknown error") }))
+        }
     }
 
     fun runs(): List<Pair<File, String>> = copier.runs().map { it to "${copier.label(it)}, ${it.name.take(10)} ${it.name.substring(11, 13)}:${it.name.substring(13, 15)}" }

@@ -495,4 +495,45 @@ class CoreTest {
         Copier(backups).undo(run.run!!)
         assertEquals(before, tree(iisu))
     }
+
+    @Test fun `a Cocoon backup gains the art Cocoon doesn't show`() {
+        val media = File(cocoon, "downloaded_media")
+        fun slot(path: String?) = if (path == null) """{"kind":"NONE","relativePath":null}""" else """{"kind":"MANAGED","relativePath":"$path"}"""
+        fun game(rom: String, icon: String?, logo: String? = null) = """{"fields":{"boxArt":{"local":${slot(icon)},"remoteUrl":null,"source":"none"},""" +
+            """"logo":{"local":${slot(logo)},"remoteUrl":null,"source":"none"},"screenshotTitle":${slot(null)},"rating":86.5,"title":null},""" +
+            """"identity":{"file_name":"$rom","platform_id":"genesis"},"recordType":"game"}"""
+        fun backup(name: String, created: Long, vararg games: String) {
+            put(cocoon, "backups/$name/categories/metadata/metadata_v1.jsonl", (listOf("""{"format":"cocoon_metadata","recordCount":${games.size},"version":3}""") + games).joinToString("\n"))
+            put(cocoon, "backups/$name/manifest.json", """{"created_at":$created,"format":"cocoon_unified_backup","version":1,"payloads":[{"category":"play_history"},{"category":"metadata","file_name":"categories/metadata/metadata_v1.jsonl","sha256":"old"}]}""")
+        }
+        assertThrows(java.io.IOException::class.java) { CocoonBackup(media).addArt() }
+        put(media, "genesis/icon/New.png")
+        put(media, "genesis/screenshot_title/New.jpg")
+        put(media, "genesis/icon/Shown.png")
+        put(media, "genesis/icon/Moved.png")
+        backup("older", 1, game("Shown.zip", null))
+        backup("newer", 2, game("New.zip", null), game("Shown.zip", "downloaded_media/genesis/icon/Shown.png"), game("Moved.zip", "downloaded_media/genesis/icon/Moved.jpg"), game("No art.zip", null))
+        val before = tree(cocoon)
+
+        val added = CocoonBackup(media).addArt(java.util.Date(1000))
+        assertEquals(2 to 3, added.games to added.images)
+        assertEquals("Cocoon's own files stay as they were", before, tree(cocoon).filterKeys { it in before })
+        val data = File(added.folder, "categories/metadata/metadata_v1.jsonl")
+        val (header, new, moved) = data.readLines().map { org.json.JSONObject(it) }
+        assertEquals(2, header.getInt("recordCount"))
+        val fields = new.getJSONObject("fields")
+        assertEquals("downloaded_media/genesis/icon/New.png", fields.getJSONObject("boxArt").getJSONObject("local").getString("relativePath"))
+        assertEquals("NONE", fields.getJSONObject("logo").getJSONObject("local").getString("kind"))
+        assertEquals("downloaded_media/genesis/screenshot_title/New.jpg", fields.getJSONObject("screenshotTitle").getString("relativePath"))
+        assertTrue(fields.has("title") && fields.isNull("title"))
+        assertEquals("downloaded_media/genesis/icon/Moved.png", moved.getJSONObject("fields").getJSONObject("boxArt").getJSONObject("local").getString("relativePath"))
+        // Only game data, so restoring can't touch play history.
+        val payload = org.json.JSONObject(File(added.folder, "manifest.json").readText()).getJSONArray("payloads").also { assertEquals(1, it.length()) }.getJSONObject(0)
+        assertEquals(java.security.MessageDigest.getInstance("SHA-256").digest(data.readBytes()).joinToString("") { "%02x".format(it) }, payload.getString("sha256"))
+        assertEquals(data.length(), payload.getLong("byte_count"))
+
+        // Doing it again starts from Cocoon's backup, not this one, and leaves only one of these behind.
+        assertEquals(2, CocoonBackup(media).addArt(java.util.Date(5000)).games)
+        assertEquals(3, File(cocoon, "backups").list()!!.size)
+    }
 }

@@ -88,6 +88,16 @@ Needs Android 11 or later.
 
 If it doesn't look right, choose **Undo**, or **Undo a copy** under **Options** later.
 
+### Art not showing in Cocoon?
+
+Cocoon ignores new art for games you haven't scraped in it. CoverRelay can add that art to a Cocoon backup for you to restore:
+
+1. In Cocoon, go to **Settings → Library & Data → Backup** and back up **Game data**.
+2. In CoverRelay, go to **Options → Art not showing?** and choose **Add art**.
+3. In Cocoon, restore the newest backup, with only **Game data** chosen.
+
+Your own backup isn't changed. The new one holds only the games that gain art, and no play history.
+
 ### Backups
 
 Every copy can be undone until its backup is deleted. Under **Options**, choose how many copies to keep backups of: the last 5, the last 20 or all of them, which is the default. **Delete** clears them all.

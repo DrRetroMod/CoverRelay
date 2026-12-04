@@ -100,6 +100,9 @@ private fun Options(s: UiState, vm: RelayViewModel, first: FocusRequester) {
     Option("Folders") {
         FrontEnd.entries.forEach { f -> Choice(f.label, false, Modifier.weight(1f)) { vm.show(Overlay.Browse(f, null)) } }
     }
+    if (FrontEnd.COCOON in s.roots) Option("Cocoon") {
+        Choice("Art not showing?", false, Modifier.weight(1f)) { vm.showCocoonArt() }
+    }
     Option("Keep backups") {
         listOf(5 to "Last 5", 20 to "Last 20", 0 to "All").forEach { (n, text) -> Choice(text, s.keepCopies == n, Modifier.weight(1f)) { vm.keepCopies(n) } }
     }
@@ -359,6 +362,19 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Action("Done", Modifier.focusRequester(first)) { vm.back() }
                         overlay.undo?.let { Action("Undo", primary = false) { vm.undo(it) } }
+                        if (overlay.cocoon) Action("Art not showing?", primary = false) { vm.showCocoonArt() }
+                    }
+                }
+                is Overlay.CocoonArt -> {
+                    Label("Art not showing in Cocoon?", size = 20, bold = true, lines = 2)
+                    Label("Cocoon ignores new art for games you haven't scraped in it. Restoring a backup adds it.", color = Muted, lines = 3)
+                    Label("1. In Cocoon, go to Settings, Library & Data, Backup, and back up Game data.", lines = 3)
+                    Label("2. Come back here and choose Add art.", lines = 2)
+                    Label("3. In Cocoon, restore the newest backup.", lines = 2)
+                    Label(overlay.made?.let { "Cocoon's last backup: $it" } ?: "Cocoon hasn't made a backup yet.", color = Muted, lines = 2)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (overlay.made != null) Action("Add art", Modifier.focusRequester(first)) { vm.addCocoonArt() }
+                        Action("Close", Modifier.focusOn(first.takeIf { overlay.made == null }), primary = overlay.made == null) { vm.back() }
                     }
                 }
                 Overlay.History -> {
