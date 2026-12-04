@@ -95,6 +95,10 @@ Needs JDK 17 and the Android SDK.
 
 The APK is saved in `app/build/outputs/apk/debug`.
 
+## Licence
+
+Copyright 2026 DrRetroMod. CoverRelay is free to use for anything noncommercial, and you're welcome to read the code and take inspiration from it. Please don't republish the app, or release modified versions or new apps built from its code. The full terms are in the [PolyForm Strict License](LICENSE.md).
+
 ## Credits
 
 The controller-first layout was inspired by [Mimir](https://github.com/ItsRetroPup/Mimir) by RetroPup (MIT). No Mimir code or art is used.
