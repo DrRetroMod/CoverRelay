@@ -27,6 +27,7 @@ sealed interface Overlay {
     data class Message(val title: String, val body: String, val undo: File? = null) : Overlay
     data object Compare : Overlay
     data object History : Overlay
+    data class Undo(val run: File, val label: String) : Overlay
     data class Browse(val frontEnd: FrontEnd, val dir: File?) : Overlay
     data class StartHere(val frontEnd: FrontEnd, val dir: File, val root: File) : Overlay
 }
@@ -58,21 +59,75 @@ data class UiState(
     val showAll: Boolean = true,
     val scope: Scope = Scope.SYSTEM,
     val pickedSystem: String? = null,
+    /** Unticked games, by id. */
     val excluded: Set<String> = emptySet(),
+    /** Games whose images were chosen one by one. */
+    val picks: Map<String, Set<ArtKind>> = emptyMap(),
+    /** Which hero or screenshot to use, for games with several. */
+    val choices: Map<String, Map<ArtKind, File>> = emptyMap(),
     val focused: String? = null,
     val overlay: Overlay? = null,
     val dual: Boolean = false,
+    /** Whether there is a second screen, and whether to use it. */
+    val hasSecond: Boolean = false,
+    val useSecond: Boolean = true,
     /** Controls on the second screen, artwork on the first. */
     val controlsOnSecond: Boolean = true,
 ) {
-    val plan = if (showAll) games else games.filter { it.items.isNotEmpty() }
+    val plan = if (showAll) games else games.filter { it.items.isNotEmpty() || !picks[it.id].isNullOrEmpty() }
     val systems = plan.groupingBy { it.target.system }.eachCount()
     /** Null means every system, which only [Scope.ALL] allows. */
     val system = pickedSystem?.takeIf { it in systems } ?: if (scope == Scope.ALL) null else systems.keys.firstOrNull()
     val visible = if (system == null) plan else plan.filter { it.target.system == system }
     val game = visible.firstOrNull { it.id == focused } ?: visible.firstOrNull()
-    val chosen = (if (scope == Scope.GAME) listOfNotNull(game) else visible.filter { it.id !in excluded }).filter { it.items.isNotEmpty() }
-    val items = chosen.flatMap { it.items }
+    /** Games that Select all covers. It never picks art to replace unless Replace it is on. */
+    val tickable = if (scope == Scope.GAME) emptyList() else visible.filter { it.items.isNotEmpty() || ticked(it).isNotEmpty() }
+    val allTicked = tickable.all { ticked(it).isNotEmpty() }
+    val chosen = (if (scope == Scope.GAME) listOfNotNull(game) else visible).filter { ticked(it).isNotEmpty() }
+    val items = chosen.flatMap { ticked(it) }
+
+    /** The images that will be copied for this game. */
+    fun ticked(game: GamePlan): List<CopyItem> = when {
+        scope == Scope.GAME && game.id != this.game?.id || scope != Scope.GAME && game.id in excluded -> emptyList()
+        else -> (picks[game.id]?.let { kinds -> game.options.filter { it.kind in kinds } } ?: game.items)
+            .map { item -> choice(game, item.kind)?.let(item::from) ?: item }
+    }
+
+    private fun choice(game: GamePlan, kind: ArtKind) = choices[game.id]?.get(kind)?.takeIf { it in game.source.series[kind].orEmpty() }
+
+    /** The image of this kind that would be copied. */
+    fun source(game: GamePlan, kind: ArtKind): File? = choice(game, kind) ?: game.source.file(kind)
+
+    /** Picks one of several images. Picking the one already ticked unticks it. */
+    fun choose(game: GamePlan, kind: ArtKind, file: File): UiState {
+        val on = copy(focused = game.id).let { it.ticked(game) }.any { it.kind == kind }
+        val chosen = copy(choices = choices + (game.id to choices[game.id].orEmpty() + (kind to file)))
+        return if (on && source(game, kind) != file) chosen.copy(focused = game.id) else chosen.toggleImage(game, kind)
+    }
+
+    fun toggleImage(game: GamePlan, kind: ArtKind): UiState {
+        val now = copy(focused = game.id).let { it.ticked(game) }.map { it.kind }.toSet()
+        return copy(focused = game.id, excluded = excluded - game.id, picks = picks + (game.id to if (kind in now) now - kind else now + kind))
+    }
+
+    /** Ticks or unticks a whole game. One with nothing missing gets all its art replaced. */
+    fun toggleGame(game: GamePlan): UiState = copy(focused = game.id).run {
+        if (scope == Scope.GAME && game.id != this@UiState.game?.id) return this
+        val whole = if (game.items.isNotEmpty()) picks - game.id else picks + (game.id to game.options.map { it.kind }.filter { it in kinds }.toSet())
+        when {
+            ticked(game).isEmpty() -> copy(excluded = excluded - game.id, picks = if (picks[game.id].isNullOrEmpty()) whole else picks)
+            scope == Scope.GAME -> copy(picks = picks + (game.id to emptySet()))
+            game.items.isEmpty() -> copy(picks = picks - game.id)
+            else -> copy(excluded = excluded + game.id)
+        }
+    }
+
+    /** Ticks every game listed now, or unticks them if they all are. Other systems keep their ticks. */
+    fun toggleAll(): UiState {
+        val ids = tickable.map { it.id }.toSet()
+        return if (allTicked) copy(excluded = excluded + ids) else copy(excluded = excluded - ids, picks = picks.filterNot { it.key in ids && it.value.isEmpty() })
+    }
+
     /** Copying waits for this, so it never works from out-of-date information. */
     val scanning = reading || matching != null
     val progress = (steps + listOfNotNull(matching)).let { all -> if (all.isEmpty()) 0f else all.sumOf { it.fraction.toDouble() }.toFloat() / all.size }
@@ -96,6 +151,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
             from = savedRoute("from", FrontEnd.IISU),
             to = savedRoute("to", FrontEnd.COCOON),
             scope = Scope.entries.firstOrNull { it.name == prefs.getString("scope", null) } ?: Scope.SYSTEM,
+            useSecond = prefs.getBoolean("useSecond", true),
             showAll = prefs.getBoolean("showAll", true),
             controlsOnSecond = prefs.getBoolean("controlsOnSecond", true),
         ),
@@ -211,7 +267,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun setRoute(from: FrontEnd, to: FrontEnd) {
         prefs.edit().putString("from", from.name).putString("to", to.name).apply()
-        _state.update { it.copy(from = from, to = to, games = emptyList(), excluded = emptySet(), pickedSystem = null) }
+        _state.update { it.copy(from = from, to = to, games = emptyList(), excluded = emptySet(), picks = emptyMap(), choices = emptyMap(), pickedSystem = null) }
         match()
     }
 
@@ -219,7 +275,9 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
     fun setTo(f: FrontEnd) = _state.value.let { setRoute(if (f == it.from) it.to else it.from, f) }
 
     fun toggleKind(kind: ArtKind) {
-        _state.update { it.copy(kinds = if (kind in it.kinds) it.kinds - kind else it.kinds + kind) }
+        _state.update {
+            if (kind in it.kinds) it.copy(kinds = it.kinds - kind, picks = it.picks.mapValues { p -> p.value - kind }) else it.copy(kinds = it.kinds + kind)
+        }
         match()
     }
 
@@ -234,16 +292,21 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(scope = scope) }
     }
     fun focus(id: String) = _state.update { it.copy(focused = id) }
-    fun toggleGame(id: String) = _state.update {
-        if (it.scope == Scope.GAME || it.games.none { g -> g.id == id && g.items.isNotEmpty() }) it.copy(focused = id) else it.copy(focused = id, excluded = if (id in it.excluded) it.excluded - id else it.excluded + id)
-    }
+    fun toggleGame(game: GamePlan) = _state.update { it.toggleGame(game) }
+    fun choose(game: GamePlan, kind: ArtKind, file: File) = _state.update { it.choose(game, kind, file) }
+    fun toggleImage(game: GamePlan, kind: ArtKind) = _state.update { it.toggleImage(game, kind) }
+    fun toggleAll() = _state.update { it.toggleAll() }
 
     fun cycleSystem(step: Int) = _state.update {
         val all = (if (it.scope == Scope.ALL) listOf(null) else emptyList()) + it.systems.keys
         if (all.isEmpty()) it else it.copy(pickedSystem = all[Math.floorMod(all.indexOf(it.system) + step, all.size)])
     }
 
-    fun setDual(dual: Boolean) = _state.update { it.copy(dual = dual) }
+    fun setDual(dual: Boolean, hasSecond: Boolean) = _state.update { it.copy(dual = dual, hasSecond = hasSecond) }
+    fun setUseSecond(use: Boolean) {
+        prefs.edit().putBoolean("useSecond", use).apply()
+        _state.update { it.copy(useSecond = use) }
+    }
     fun swapScreens() = _state.update {
         prefs.edit().putBoolean("controlsOnSecond", !it.controlsOnSecond).apply()
         it.copy(controlsOnSecond = !it.controlsOnSecond)
@@ -307,6 +370,9 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
                 Overlay.Message("${images(result.copied)} copied to ${s.to.label}", nextStep(s.to) + failed, result.run)
             }
             show(message)
+            // The chosen images are done. Ones left out on purpose stay out.
+            val copied = s.chosen.map { it.id }.toSet()
+            if (message.undo != null) _state.update { it.copy(picks = it.picks.mapValues { (id, kinds) -> if (id in copied) emptySet() else kinds }) }
             rescan(changed = setOf(s.to), roms = false)
         }
     }

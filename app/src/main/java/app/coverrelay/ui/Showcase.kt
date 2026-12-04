@@ -16,7 +16,6 @@ import androidx.compose.ui.unit.dp
 import app.coverrelay.UiState
 import app.coverrelay.core.ArtKind
 import app.coverrelay.core.FrontEnd
-import app.coverrelay.core.GameArt
 import app.coverrelay.core.GamePlan
 import coil.compose.AsyncImage
 import java.io.File
@@ -34,7 +33,7 @@ fun Showcase(s: UiState, modifier: Modifier = Modifier) {
         return
     }
     Box(modifier.fillMaxSize()) {
-        (game.source.file(ArtKind.HERO) ?: game.existing?.file(ArtKind.HERO))?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        (s.source(game, ArtKind.HERO) ?: game.existing?.file(ArtKind.HERO))?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x9912171A), Color(0xF212171A)))))
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp), Arrangement.spacedBy(12.dp)) {
             Column {
@@ -42,8 +41,8 @@ fun Showcase(s: UiState, modifier: Modifier = Modifier) {
                 Label(game.target.system, color = Muted)
             }
             Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
-                Side(s.from, if (game.items.isEmpty()) "has now" else "copying from", game.source, Modifier.weight(1f))
-                Side(s.to, "has now", game.existing, Modifier.weight(1f))
+                Side(s.from, if (s.ticked(game).isEmpty()) "has now" else "copying from", { s.source(game, it) }, Modifier.weight(1f))
+                Side(s.to, "has now", { game.existing?.file(it) }, Modifier.weight(1f))
             }
             Label(describe(game, s), color = s.to.color, bold = true, lines = 2)
         }
@@ -69,17 +68,20 @@ fun Reading(s: UiState) {
 }
 
 @Composable
-private fun Side(frontEnd: FrontEnd, caption: String, art: GameArt?, modifier: Modifier) {
+private fun Side(frontEnd: FrontEnd, caption: String, art: (ArtKind) -> File?, modifier: Modifier) {
     Column(modifier.fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(Color(0xCC1C2327)).padding(14.dp), Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Label(frontEnd.label, color = frontEnd.color, bold = true)
             Label(caption, color = Muted)
         }
         Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-            Slot("icon", art?.file(ArtKind.ICON), Modifier.weight(1f).fillMaxHeight())
-            Slot("logo", art?.file(ArtKind.LOGO), Modifier.weight(1f).fillMaxHeight())
+            Slot("icon", art(ArtKind.ICON), Modifier.weight(1f).fillMaxHeight())
+            Slot("logo", art(ArtKind.LOGO), Modifier.weight(1f).fillMaxHeight())
         }
-        Slot("hero", art?.file(ArtKind.HERO), Modifier.weight(0.6f).fillMaxWidth())
+        Row(Modifier.weight(0.7f).fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+            Slot("hero", art(ArtKind.HERO), Modifier.weight(1f).fillMaxHeight())
+            Slot("screenshot", art(ArtKind.SCREENSHOT), Modifier.weight(1f).fillMaxHeight())
+        }
     }
 }
 
@@ -92,8 +94,9 @@ fun Slot(name: String, file: File?, modifier: Modifier) {
 }
 
 fun describe(game: GamePlan, s: UiState): String {
-    if (game.items.isEmpty()) return if (game.source.art.isEmpty()) "Only in ${s.to.label}" else "Nothing to copy"
-    fun names(replacing: Boolean) = game.items.filter { it.replaces.isNotEmpty() == replacing }.joinToString(", ") { it.kind.label.lowercase() }
+    val items = s.ticked(game)
+    if (items.isEmpty()) return if (game.source.art.isEmpty()) "Only in ${s.to.label}" else if (game.items.isEmpty()) "Nothing missing" else "Not selected"
+    fun names(replacing: Boolean) = items.filter { (it.replaces.isNotEmpty() && it.keepAs.isEmpty()) == replacing }.joinToString(", ") { it.kind.label.lowercase() }
     return listOfNotNull(
         names(false).takeIf { it.isNotEmpty() }?.let { "Adds $it" },
         names(true).takeIf { it.isNotEmpty() }?.let { "Replaces $it" },

@@ -61,6 +61,7 @@ fun Folders(s: UiState, vm: RelayViewModel) {
                 Label(if (root == null) "Choose" else "Change", color = Muted, bold = true)
             }
         }
+        Warning("This is an early alpha. Back up any artwork you care about, and try one game first.")
     }
 }
 

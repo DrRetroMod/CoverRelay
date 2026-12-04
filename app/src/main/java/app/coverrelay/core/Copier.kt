@@ -49,8 +49,11 @@ class Copier(private val backups: File) {
             item.source.copyTo(temp, overwrite = true)
             if (temp.length() != item.source.length()) throw IOException("The copy was incomplete")
             item.replaces.forEachIndexed { n, old ->
-                val backup = File(run, "$index-$n.${old.extension}")
-                log(arrayOf("OLD", old.path, backup.name))
+                // Copying the same image again shouldn't leave two of it.
+                val keep = item.keepAs.getOrNull(n)?.takeUnless { Planner.sameImage(item.source, old) }
+                if (keep?.exists() == true) throw IOException("There's already a file called ${keep.name}")
+                val backup = keep ?: File(run, "$index-$n.${old.extension}")
+                log(if (keep != null) arrayOf("KEEP", old.path, keep.path) else arrayOf("OLD", old.path, backup.name))
                 move(old, backup)
                 moved += old to backup
             }
@@ -83,6 +86,11 @@ class Copier(private val backups: File) {
                     val backup = File(run, line[2])
                     val original = File(line[1])
                     if (backup.exists() && !original.exists()) move(backup, original)
+                }
+                "KEEP" -> if (line.size == 3) {
+                    val original = File(line[1])
+                    val kept = File(line[2])
+                    if (kept.exists() && !original.exists()) move(kept, original)
                 }
                 "DIR" -> File(line[1]).let { if (it.isDirectory && it.list()?.isEmpty() == true) it.delete() }
             }

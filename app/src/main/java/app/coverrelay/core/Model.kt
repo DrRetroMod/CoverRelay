@@ -21,6 +21,8 @@ data class GameArt(
     val art: Map<ArtKind, List<File>>,
     /** True for a folder that groups games rather than being one. */
     val isFolder: Boolean = false,
+    /** iiSU can have several heroes and screenshots. Where it does, one file for each, in order. */
+    val series: Map<ArtKind, List<File>> = emptyMap(),
 ) : Serializable {
     fun file(kind: ArtKind): File? = art[kind]?.firstOrNull()
 }
@@ -34,14 +36,24 @@ data class Library(val frontEnd: FrontEnd, val root: File, val games: List<GameA
     fun named(system: String, name: String) = byName[Systems.canonical(system) to name].orEmpty()
 }
 
-/** One image to copy. [replaces] holds the files it takes the place of, empty when filling a gap. */
-data class CopyItem(val kind: ArtKind, val source: File, val target: File, val replaces: List<File>)
+/**
+ * One image to copy. [replaces] holds the files it takes the place of, empty when filling a gap. They're backed up,
+ * unless [keepAs] gives each a new name, which keeps it in use after the new image.
+ */
+data class CopyItem(val kind: ArtKind, val source: File, val target: File, val replaces: List<File>, val keepAs: List<File> = emptyList()) {
+    fun from(other: File) = copy(source = other, target = File(target.path.removeSuffix(target.extension) + other.copyExtension()))
+}
+
+fun File.copyExtension() = extension.lowercase().let { if (it == "jpeg") "jpg" else it }
 
 data class GamePlan(
     val source: GameArt,
     val target: Location,
     val existing: GameArt?,
+    /** What would be copied unless someone chooses otherwise. */
     val items: List<CopyItem>,
+    /** Everything that could be copied, including over art that's already there. */
+    val options: List<CopyItem> = items,
 ) {
     val id: String get() = "${target.system}/${target.subfolder}/${target.name}"
 }

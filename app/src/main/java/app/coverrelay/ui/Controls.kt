@@ -1,14 +1,20 @@
 package app.coverrelay.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +29,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
@@ -30,6 +37,8 @@ import app.coverrelay.*
 import app.coverrelay.core.ArtKind
 import app.coverrelay.core.FrontEnd
 import app.coverrelay.core.GamePlan
+import coil.compose.AsyncImage
+import java.io.File
 
 @Composable
 fun Controls(s: UiState, vm: RelayViewModel, openAccessSetting: () -> Unit) {
@@ -60,7 +69,8 @@ fun Controls(s: UiState, vm: RelayViewModel, openAccessSetting: () -> Unit) {
                 }
             }
             Legend(
-                listOf(
+                listOfNotNull(
+                    Triple("L3", if (s.allTicked) "Deselect all" else "Select all", vm::toggleAll).takeIf { s.tickable.isNotEmpty() },
                     Triple("X", if (s.dual) "Swap screens" else "Compare", { secondary(vm) }.takeIf { s.dual || s.game != null }),
                     Triple("Y", if (s.items.isEmpty()) "Copy" else "Copy ${images(s.items.size)}", vm::askToCopy.takeIf { s.items.isNotEmpty() && !s.scanning }),
                 ),
@@ -115,6 +125,13 @@ private fun Options(s: UiState, vm: RelayViewModel) {
             s.availableKinds.forEach { Choice(it.label, it in s.kinds) { vm.toggleKind(it) } }
         }
     }
+    if (s.hasSecond) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Label("Screens", color = Muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Choice("One screen", !s.useSecond, Modifier.weight(1f)) { vm.setUseSecond(false) }
+            Choice("Two screens", s.useSecond, Modifier.weight(1f)) { vm.setUseSecond(true) }
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Label("Folders", color = Muted)
         listOf(s.from, s.to).forEach { f ->
@@ -141,16 +158,24 @@ private fun Games(s: UiState, vm: RelayViewModel, modifier: Modifier) {
             else -> {
                 val systems = rememberLazyListState()
                 LaunchedEffect(s.system) { systems.animateScrollToItem(maxOf(0, s.systems.keys.indexOf(s.system))) }
-                LazyRow(state = systems, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (s.scope == Scope.ALL) item { Choice("All ${s.plan.size}", s.system == null) { vm.setSystem(null) } }
-                    items(s.systems.entries.toList(), key = { it.key }) { (name, n) -> Choice("$name $n", s.system == name) { vm.setSystem(name) } }
+                val chips: @Composable (Modifier) -> Unit = { modifier ->
+                    LazyRow(modifier, systems, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (s.scope == Scope.ALL) item { Choice("All ${s.plan.size}", s.system == null) { vm.setSystem(null) } }
+                        items(s.systems.entries.toList(), key = { it.key }) { (name, n) -> Choice("$name $n", s.system == name) { vm.setSystem(name) } }
+                    }
                 }
                 if (s.scanning) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                     Label(if (s.reading) "Checking for changes" else "Matching games", color = Muted, size = 12)
                     LinearProgressIndicator({ s.progress }, Modifier.weight(1f), MaterialTheme.colorScheme.primary, Raised)
                 }
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(s.visible, key = { it.id }) { GameRow(it, it in s.chosen, it.id == s.game?.id, s, vm) }
+                BoxWithConstraints {
+                    val narrow = maxWidth < 440.dp
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (narrow) chips(Modifier) else ImageHeadings(s) { chips(Modifier.weight(1f)) }
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(s.visible, key = { it.id }) { GameRow(it, s, vm, narrow) }
+                        }
+                    }
                 }
             }
         }
@@ -165,29 +190,102 @@ private fun Empty(title: String, body: String) {
     }
 }
 
+private val Thumb = 46.dp
+private val ArtKind.short get() = when (this) { ArtKind.SCREENSHOT -> "Shot"; ArtKind.TITLE_SCREEN -> "Title"; else -> label }
+
+/** Names the columns of images below it. */
 @Composable
-private fun GameRow(game: GamePlan, included: Boolean, shown: Boolean, s: UiState, vm: RelayViewModel) {
-    val copies = game.items.isNotEmpty()
-    Row(
-        Modifier.fillMaxWidth().onFocusChanged { if (it.hasFocus) vm.focus(game.id) }
-            // A first tap shows the game's art. The gamepad has already done that by moving here, so A ticks it.
-            .press(role = Role.Checkbox) { if (shown) vm.toggleGame(game.id) else vm.focus(game.id) }
-            .background(if (shown) Raised else Panel).padding(8.dp).alpha(if (included || !copies) 1f else 0.45f),
-        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
-    ) {
-        Slot("icon", game.source.file(ArtKind.ICON) ?: game.existing?.file(ArtKind.ICON), Modifier.size(48.dp))
-        Column(Modifier.weight(1f)) {
+private fun ImageHeadings(s: UiState, start: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.Bottom) {
+        start()
+        s.availableKinds.forEach { Box(Modifier.width(Thumb), Alignment.Center) { Label(it.short, color = Muted, size = 11) } }
+        Box(Modifier.width(48.dp), Alignment.Center) { Label("All", color = Muted, size = 11) }
+    }
+}
+
+/** A game and its images. Each image can be ticked, and so can the game. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GameRow(game: GamePlan, s: UiState, vm: RelayViewModel, narrow: Boolean) {
+    val shown = game.id == s.game?.id
+    val ticked = s.ticked(game).map { it.kind }
+    val name: @Composable (Modifier) -> Unit = { modifier ->
+        // A first tap shows the game's art. The gamepad has already done that by moving here, so A ticks it.
+        Column(modifier.press(role = Role.Checkbox) { if (shown) vm.toggleGame(game) else vm.focus(game.id) }.padding(10.dp, 8.dp)) {
             Label(game.target.name, bold = true)
-            Label(describe(game, s), color = Muted, size = 12)
+            Label(describe(game, s), color = Muted, size = 12, lines = 2)
         }
-        if (copies) Box(
-            Modifier.size(48.dp).clearAndSetSemantics { }.focusProperties { canFocus = false }
-                .clickable(enabled = LocalReachable.current) { vm.toggleGame(game.id) },
-            Alignment.Center,
-        ) {
-            Box(Modifier.size(24.dp).clip(Soft).background(if (included) s.to.color else Ground), Alignment.Center) {
-                if (included) Label("✓", color = Ground, bold = true)
+    }
+    val thumbs: @Composable () -> Unit = { s.availableKinds.forEach { ImageTick(game, it, it in ticked, s, vm) } }
+    val row = remember { BringIntoViewRequester() }
+    LaunchedEffect(shown) {
+        if (!shown) return@LaunchedEffect
+        // Once the choices below it have been laid out, so they're in view too.
+        repeat(2) { withFrameNanos { } }
+        row.bringIntoView()
+    }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(row).onFocusChanged { if (it.hasFocus) vm.focus(game.id) }.clip(Soft).background(if (shown) Raised else Panel)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+            name(Modifier.weight(1f))
+            if (!narrow) thumbs()
+            if (game.options.isEmpty()) Spacer(Modifier.width(48.dp)) else Box(
+                Modifier.size(48.dp, 58.dp).clearAndSetSemantics { }.focusProperties { canFocus = false }
+                    .clickable(enabled = LocalReachable.current) { vm.toggleGame(game) },
+                Alignment.Center,
+            ) {
+                Box(Modifier.size(24.dp).clip(Soft).background(if (ticked.isNotEmpty()) s.to.color else Ground)
+                    .then(if (ticked.isEmpty()) Modifier.border(1.5.dp, Muted, Soft) else Modifier), Alignment.Center) {
+                    // A dash when only some of the game's images are ticked.
+                    if (ticked.isNotEmpty()) Label(if (game.options.all { it.kind in ticked } || ticked.containsAll(game.items.map { it.kind }) && game.items.isNotEmpty()) "✓" else "–", color = Ground, bold = true)
+                }
             }
+        }
+        if (narrow) Row(Modifier.padding(start = 10.dp, bottom = 8.dp), Arrangement.spacedBy(6.dp)) { thumbs() }
+        if (shown && s.availableKinds.any { game.source.series[it].orEmpty().size > 1 }) Alternatives(game, s, vm)
+    }
+}
+
+@Composable
+private fun ImageTick(game: GamePlan, kind: ArtKind, on: Boolean, s: UiState, vm: RelayViewModel) {
+    val canCopy = game.options.any { it.kind == kind }
+    val series = game.source.series[kind].orEmpty()
+    val file = s.source(game, kind) ?: game.existing?.file(kind)
+    Thumbnail(file, kind, on, s.to.color, if (series.size > 1) "${series.indexOf(file) + 1}/${series.size}" else null, { vm.toggleImage(game, kind) }.takeIf { canCopy })
+}
+
+/** Every hero and screenshot, for games with several. */
+@Composable
+private fun Alternatives(game: GamePlan, s: UiState, vm: RelayViewModel) {
+    val ticked = s.ticked(game).map { it.kind }
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, bottom = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        s.availableKinds.filter { game.source.series[it].orEmpty().size > 1 }.forEach { kind ->
+            Label(if (kind == ArtKind.HERO) "Heroes" else "Screenshots", Modifier.padding(start = 2.dp, end = 2.dp), Muted, 12)
+            game.source.series.getValue(kind).forEach { file ->
+                Thumbnail(file, kind, kind in ticked && file == s.source(game, kind), s.to.color, null) { vm.choose(game, kind, file) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Thumbnail(file: File?, kind: ArtKind, on: Boolean, color: Color, badge: String?, onClick: (() -> Unit)?) {
+    Box(
+        Modifier.size(Thumb).then(if (onClick != null) Modifier.press(role = Role.Checkbox, onClick = onClick) else Modifier.clip(Soft))
+            .background(Ground).then(if (on) Modifier.border(2.dp, color, Soft) else Modifier),
+        Alignment.Center,
+    ) {
+        if (file == null) Label("–", color = Muted)
+        else AsyncImage(
+            file, kind.label, Modifier.fillMaxSize().alpha(if (on) 1f else 0.5f),
+            contentScale = if (kind == ArtKind.LOGO) ContentScale.Fit else ContentScale.Crop,
+        )
+        badge?.let {
+            Box(Modifier.align(Alignment.TopStart).clip(RoundedCornerShape(bottomEnd = 6.dp)).background(Color(0xD912171A)).padding(horizontal = 5.dp)) {
+                Label(it, size = 10, bold = true)
+            }
+        }
+        if (on) Box(Modifier.align(Alignment.BottomEnd).size(17.dp).clip(RoundedCornerShape(topStart = 6.dp)).background(color), Alignment.Center) {
+            Label("✓", color = Ground, size = 10, bold = true)
         }
     }
 }
@@ -205,13 +303,13 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
         Column(Modifier.focusProperties { exit = { FocusRequester.Cancel } }.focusGroup().widthIn(max = 520.dp).clip(Soft).background(Panel).padding(20.dp), Arrangement.spacedBy(14.dp)) {
             when (overlay) {
                 Overlay.Confirm -> {
-                    val replacing = s.items.count { it.replaces.isNotEmpty() }
+                    val kept = s.items.count { it.keepAs.isNotEmpty() }
+                    val replacing = s.items.count { it.replaces.isNotEmpty() } - kept
                     Label("Copy ${images(s.items.size)} to ${s.to.label}?", size = 20, bold = true, lines = 2)
-                    Label(
-                        (if (s.chosen.size == 1) "For ${s.chosen[0].target.name}. " else "For ${s.chosen.size} games in ${s.system ?: "${s.systems.size} systems"}. ") + if (replacing == 0) "Nothing already in ${s.to.label} will change."
-                        else "$replacing will replace art ${s.to.label} already has. The old files are backed up, so you can undo this.",
-                        color = Muted, lines = 5,
-                    )
+                    Label((if (s.chosen.size == 1) "For ${s.chosen[0].target.name}." else "For ${s.chosen.size} games in ${s.system ?: "${s.systems.size} systems"}.") +
+                        if (replacing + kept == 0) " Nothing already in ${s.to.label} will change." else "", color = Muted, lines = 4)
+                    if (kept > 0) Label("$kept will go in front of images ${s.to.label} already has, which stay.", color = Muted, lines = 3)
+                    if (replacing > 0) Warning("$replacing will replace art ${s.to.label} already has. The old files are backed up, so you can undo this.")
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Action("Copy", Modifier.focusRequester(first)) { vm.startCopy() }
                         Action("Cancel", primary = false) { vm.back() }
@@ -237,10 +335,19 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                     if (runs.isEmpty()) Label("You haven't copied anything yet.", color = Muted)
                     LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(runs) { (run, label) ->
-                            Row(Modifier.fillMaxWidth().press { vm.undo(run) }.background(Raised).padding(14.dp)) { Label(label) }
+                            Row(Modifier.fillMaxWidth().press { vm.show(Overlay.Undo(run, label)) }.background(Raised).padding(14.dp)) { Label(label) }
                         }
                     }
                     Action("Close", Modifier.focusRequester(first), primary = false) { vm.back() }
+                }
+                is Overlay.Undo -> {
+                    Label("Undo this copy?", size = 20, bold = true)
+                    Label(overlay.label, color = Muted, lines = 2)
+                    Warning("This removes the images it copied and puts back any it replaced. It can't be redone.")
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Action("Undo it") { vm.undo(overlay.run) }
+                        Action("Cancel", Modifier.focusRequester(first), primary = false) { vm.show(Overlay.History) }
+                    }
                 }
                 is Overlay.Browse -> {
                     val folders = remember(overlay.dir) { vm.folders(overlay.dir) }

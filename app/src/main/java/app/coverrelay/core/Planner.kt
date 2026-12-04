@@ -72,19 +72,23 @@ object Planner {
             progress.finishedOne()
             val at = locate(game, from, to, roms) ?: return@mapNotNull null
             val existing = to[at]
-            val items = ArtKind.entries.filter { it in kinds && it in layout.kinds }.mapNotNull { kind ->
+            val options = ArtKind.entries.filter { it in layout.kinds }.mapNotNull { kind ->
                 val source = game.file(kind) ?: return@mapNotNull null
                 val current = existing?.art?.get(kind).orEmpty()
-                if (current.isNotEmpty() && (!replace || sameImage(source, current.first()))) return@mapNotNull null
-                val extension = source.extension.lowercase().let { if (it == "jpeg") "jpg" else it }
-                // Two source games can land on one slot (the same title under sfc and snes). First one wins.
-                if (!claimed.add("$kind/${at.system}/${at.subfolder}/${at.name}".lowercase())) return@mapNotNull null
-                CopyItem(kind, source, layout.target(to.root, at, kind, extension), current)
+                val keepAs = layout.keepAs(kind, current, existing?.series?.get(kind).orEmpty())
+                CopyItem(kind, source, layout.target(to.root, at, kind, source.copyExtension()), current, keepAs)
             }
-            if (game.isFolder && items.isEmpty()) null else GamePlan(game, at, existing, items)
+            val items = options.filter { (kind, source, _, current) ->
+                kind in kinds && (current.isEmpty() || replace && (existing?.series?.get(kind) ?: current.take(1)).none { sameImage(source, it) }) &&
+                    // Two source games can land on one slot (the same title under sfc and snes). First one wins.
+                    claimed.add("$kind/${at.system}/${at.subfolder}/${at.name}".lowercase())
+            }
+            if (game.isFolder && items.isEmpty()) null else GamePlan(game, at, existing, items, options)
         }.groupBy { it.id }.values.map { same ->
             // Two source games can share one target. They make one entry.
-            (same.firstOrNull { it.items.isNotEmpty() } ?: same[0]).copy(items = same.flatMap { it.items })
+            val items = same.flatMap { it.items }
+            (same.firstOrNull { it.items.isNotEmpty() } ?: same[0])
+                .copy(items = items, options = (items + same.flatMap { it.options }).distinctBy { it.kind }.sortedBy { it.kind })
         }
         val covered = plans.map { Systems.canonical(it.target.system) to it.target.name }.toSet()
         val others = to.games.filter { game ->
@@ -113,7 +117,7 @@ object Planner {
     }
 
     /** Compares size, then the first and last 64 KB. Compressed images that differ will differ there. */
-    private fun sameImage(a: File, b: File): Boolean {
+    internal fun sameImage(a: File, b: File): Boolean {
         if (a.length() != b.length()) return false
         val size = 64 * 1024
         fun ends(f: File) = RandomAccessFile(f, "r").use { r ->

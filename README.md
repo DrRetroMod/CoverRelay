@@ -8,7 +8,7 @@
 Copies your game artwork between **iiSU**, **Cocoon** and **ES-DE** on Android handhelds, in any direction. If you've spent hours getting the art right in one front end, you don't have to do it again in the next.
 
 <p align="center">
-  <img src="docs/dual-screen.webp" width="720" alt="CoverRelay on two screens. The top screen compares a game's art in iiSU and Cocoon. The bottom screen has the controls and the list of games.">
+  <img src="docs/dual-screen.webp" width="720" alt="CoverRelay on two screens. The top screen compares a game's art in iiSU and Cocoon. The bottom screen has the controls and the games, each with its images to tick.">
 </p>
 
 > [!WARNING]
@@ -17,7 +17,7 @@ Copies your game artwork between **iiSU**, **Cocoon** and **ES-DE** on Android h
 ## What it does
 
 - **Copies icons, logos, heroes, screenshots and title screens** for games that have the same ROM filename.
-- **Copies as much as you choose:** one game, one system or everything. One system is the default.
+- **Copies as much as you choose:** one image, a few, a game, a system or everything. Each game shows its images, so you tick the ones you want.
 - **Shows every game, or only the ones with something to copy.**
 - **Leaves existing art alone** unless you choose *Replace it*.
 - **Can undo any copy.** Files it replaces are backed up first, in `CoverRelay/backups` on internal storage.
@@ -29,18 +29,25 @@ Copies your game artwork between **iiSU**, **Cocoon** and **ES-DE** on Android h
 Options are on the left and games are on the right.
 
 <p align="center">
-  <img src="docs/single-screen.webp" width="720" alt="CoverRelay on one screen, with options on the left and a list of GameCube games on the right.">
+  <img src="docs/single-screen.webp" width="720" alt="CoverRelay on one screen, with options on the left and games on the right. Each game shows its icon, logo, hero and screenshot.">
 </p>
 
-**Compare** shows what a game has now beside what would be copied. Here, *Replace it* would change only the icon.
+**Compare** shows what a game has now beside what would be copied. Here, the game gets a logo, hero and screenshot, and its icon is replaced.
 
 <p align="center">
-  <img src="docs/compare.webp" width="720" alt="A Zelda game's iiSU art beside its Cocoon art, with the note: Replaces icon.">
+  <img src="docs/compare.webp" width="720" alt="A game's iiSU art beside its Cocoon art, with the note: Adds logo, hero, screenshot. Replaces icon.">
 </p>
+
+### Several heroes or screenshots
+
+iiSU can hold several heroes and screenshots for a game. A count like **1/3** marks those games.
+
+- **Copying from iiSU:** select the game to see them all, then choose one of each. CoverRelay copies one, because Cocoon and ES-DE keep one per game.
+- **Copying to iiSU:** the new image goes first, and the ones already there stay.
 
 ## Two screens
 
-On dual-screen handhelds like the AYN Thor, the comparison stays on the top screen and the controls sit on the bottom one. Press X to swap them.
+On dual-screen handhelds like the AYN Thor, the comparison stays on the top screen and the controls sit on the bottom one. Press X to swap them. To use only one screen, choose **One screen** under **Options**.
 
 ## Install
 
@@ -62,6 +69,9 @@ Needs Android 11 or later.
 
 If it doesn't look right, choose **Undo**, or **Undo a past copy** later.
 
+> [!CAUTION]
+> Don't delete `CoverRelay/backups` while you might still want to undo a copy. It holds the only copy of any art that was replaced.
+
 ## Controls
 
 | Button | Does |
@@ -71,6 +81,7 @@ If it doesn't look right, choose **Undo**, or **Undo a past copy** later.
 | X | Compare, or swap screens if you have two |
 | Y | Copy |
 | L1, R1 | Previous or next system |
+| L3 | Select or deselect every game in the system |
 
 ## Where the art goes
 
@@ -104,4 +115,4 @@ Copyright 2026 DrRetroMod. CoverRelay is free software under the [GNU GPL v3](LI
 
 The controller-first layout was inspired by [Mimir](https://github.com/ItsRetroPup/Mimir) by RetroPup (MIT). No Mimir code or art is used.
 
-CoverRelay isn't affiliated with iiSU, Cocoon or ES-DE. Game artwork in the screenshots belongs to its owners.
+CoverRelay isn't affiliated with iiSU, Cocoon or ES-DE. The games and artwork in the screenshots are made up.

@@ -1,5 +1,7 @@
 package app.coverrelay.core
 
+import app.coverrelay.Scope
+import app.coverrelay.UiState
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -26,14 +28,14 @@ class CoreTest {
     private fun tree(root: File) = root.walk().filter { it.isFile }.associate { it.relativeTo(root).path to it.readText() }
 
     @Test fun `iiSU to Cocoon uses Cocoon platform ids and flattens subfolders`() {
-        put(iisu, "megadrive/Aladdin (Europe)/icon.png")
-        put(iisu, "megadrive/Aladdin (Europe)/title.png")
-        put(iisu, "megadrive/Aladdin (Europe)/hero_2.png")
-        put(iisu, "megadrive/Aladdin (Europe)/hero_01.jpg")
+        put(iisu, "megadrive/Lantern (Europe)/icon.png")
+        put(iisu, "megadrive/Lantern (Europe)/title.png")
+        put(iisu, "megadrive/Lantern (Europe)/hero_2.png")
+        put(iisu, "megadrive/Lantern (Europe)/hero_01.jpg")
         put(iisu, "gc/More/icon.png")
-        put(iisu, "gc/More/Pokemon XD/icon.png")
+        put(iisu, "gc/More/Pocket Reef/icon.png")
         assertEquals(
-            setOf("genesis/icon/Aladdin (Europe).png", "genesis/logo/Aladdin (Europe).png", "genesis/hero/Aladdin (Europe).jpg", "gc/icon/Pokemon XD.png"),
+            setOf("genesis/icon/Lantern (Europe).png", "genesis/logo/Lantern (Europe).png", "genesis/hero/Lantern (Europe).jpg", "gc/icon/Pocket Reef.png"),
             plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon).targets(cocoon),
         )
     }
@@ -48,27 +50,27 @@ class CoreTest {
     }
 
     @Test fun `iiSU to ES-DE keeps the ROM folder structure`() {
-        put(iisu, "gc/More/Pokemon XD/icon.png")
-        assertEquals(setOf("gc/covers/More/Pokemon XD.png"), plan(FrontEnd.IISU, iisu, FrontEnd.ESDE, esde).targets(esde))
+        put(iisu, "gc/More/Pocket Reef/icon.png")
+        assertEquals(setOf("gc/covers/More/Pocket Reef.png"), plan(FrontEnd.IISU, iisu, FrontEnd.ESDE, esde).targets(esde))
     }
 
     @Test fun `Cocoon to iiSU follows the ROM's real folder`() {
-        put(cocoon, "genesis/icon/Aladdin (Europe).png")
+        put(cocoon, "genesis/icon/Lantern (Europe).png")
         put(cocoon, "nes/icon/Kirby.png")
         put(cocoon, "megadrive/icon/Orphan.png") // Cocoon never reads this folder.
         val roms = temp.newFolder("roms")
-        put(roms, "megadrive/Aladdin (Europe).md")
+        put(roms, "megadrive/Lantern (Europe).md")
         put(roms, "nes/Revisions/Kirby.nes")
         assertEquals(
-            setOf("megadrive/Aladdin (Europe)/icon.png", "nes/Revisions/Kirby/icon.png"),
+            setOf("megadrive/Lantern (Europe)/icon.png", "nes/Revisions/Kirby/icon.png"),
             plan(FrontEnd.COCOON, cocoon, FrontEnd.IISU, iisu, roms = RomIndex.scan(listOf(roms))).targets(iisu),
         )
     }
 
     @Test fun `without ROMs, Cocoon to iiSU uses the folder name iiSU already has`() {
-        put(cocoon, "genesis/icon/Aladdin.png")
+        put(cocoon, "genesis/icon/Lantern.png")
         put(iisu, "megadrive/Sonic/icon.png")
-        assertEquals(setOf("megadrive/Aladdin/icon.png"), plan(FrontEnd.COCOON, cocoon, FrontEnd.IISU, iisu).targets(iisu))
+        assertEquals(setOf("megadrive/Lantern/icon.png"), plan(FrontEnd.COCOON, cocoon, FrontEnd.IISU, iisu).targets(iisu))
     }
 
     @Test fun `skips games missing from the ROM folder, but only for systems it has`() {
@@ -87,20 +89,20 @@ class CoreTest {
     @Test fun `finds Cocoon whatever its folder is called`() {
         val volume = temp.newFolder("volume")
         File(volume, "Cocoon").mkdirs()
-        put(volume, "Cacoon/downloaded_media/gc/hero/Zelda.png")
-        put(volume, "ES-DE/downloaded_media/gc/covers/Zelda.png")
+        put(volume, "Cacoon/downloaded_media/gc/hero/Quest.png")
+        put(volume, "ES-DE/downloaded_media/gc/covers/Quest.png")
         assertEquals(File(volume, "Cacoon/downloaded_media"), Detect.root(FrontEnd.COCOON, listOf(volume)))
         assertEquals(File(volume, "ES-DE/downloaded_media"), Detect.root(FrontEnd.ESDE, listOf(volume)))
     }
 
     @Test fun `iiSU art goes where the game's art already is, ES-DE follows the ROM`() {
         val roms = temp.newFolder("roms")
-        put(roms, "megadrive/Revisions/Aladdin.zip")
+        put(roms, "megadrive/Revisions/Lantern.zip")
         val index = RomIndex.scan(listOf(roms))
-        put(iisu, "megadrive/Aladdin/title.png")
-        put(cocoon, "genesis/icon/Aladdin.png")
-        assertEquals(setOf("megadrive/Aladdin/icon.png"), plan(FrontEnd.COCOON, cocoon, FrontEnd.IISU, iisu, roms = index).targets(iisu))
-        assertEquals(setOf("megadrive/marquees/Revisions/Aladdin.png"), plan(FrontEnd.IISU, iisu, FrontEnd.ESDE, esde, roms = index).targets(esde))
+        put(iisu, "megadrive/Lantern/title.png")
+        put(cocoon, "genesis/icon/Lantern.png")
+        assertEquals(setOf("megadrive/Lantern/icon.png"), plan(FrontEnd.COCOON, cocoon, FrontEnd.IISU, iisu, roms = index).targets(iisu))
+        assertEquals(setOf("megadrive/marquees/Revisions/Lantern.png"), plan(FrontEnd.IISU, iisu, FrontEnd.ESDE, esde, roms = index).targets(esde))
     }
 
     @Test fun `finds ROMs in holding folders and other systems' folders`() {
@@ -125,13 +127,13 @@ class CoreTest {
     }
 
     @Test fun `ignores sync conflicts, temp files, macOS files and alternates`() {
-        put(cocoon, "gc/icon/Zelda.sync-conflict-20260829-104518-IMCDVDD.png")
-        put(cocoon, "gc/icon/.syncthing.Zelda.png.tmp")
-        put(cocoon, "gc/icon/._Zelda.png")
+        put(cocoon, "gc/icon/Quest.sync-conflict-20260829-104518-IMCDVDD.png")
+        put(cocoon, "gc/icon/.syncthing.Quest.png.tmp")
+        put(cocoon, "gc/icon/._Quest.png")
         put(cocoon, "gc/icon/Empty.png", "")
-        put(cocoon, "gc/hero/Zelda__hero_2.png")
-        put(cocoon, "gc/screenshot_title/Zelda__tmp_2157.jpg")
-        put(iisu, "gc/Zelda/icon (alt).png")
+        put(cocoon, "gc/hero/Quest__hero_2.png")
+        put(cocoon, "gc/screenshot_title/Quest__tmp_2157.jpg")
+        put(iisu, "gc/Quest/icon (alt).png")
         assertTrue(CocoonLayout.scan(cocoon).games.isEmpty())
         assertTrue(IisuLayout.scan(iisu).games.isEmpty())
     }
@@ -211,8 +213,8 @@ class CoreTest {
 
     @Test fun `a hand-picked folder is checked before it's used`() {
         val volume = temp.newFolder("picks")
-        put(volume, "ES-DE/downloaded_media/gc/covers/Zelda.png")
-        put(volume, "Mine/downloaded_media/gc/icon/Zelda.png")
+        put(volume, "ES-DE/downloaded_media/gc/covers/Quest.png")
+        put(volume, "Mine/downloaded_media/gc/icon/Quest.png")
         val fresh = File(volume, "Fresh").apply { mkdirs() }
         assertEquals(Pick.Belongs(FrontEnd.ESDE), CocoonLayout.check(File(volume, "ES-DE")))
         assertEquals(Pick.Belongs(FrontEnd.COCOON), IisuLayout.check(File(volume, "Mine")))
@@ -223,7 +225,7 @@ class CoreTest {
 
     @Test fun `finds artwork one folder further in, but prefers the top level`() {
         val volume = temp.newFolder("nested")
-        put(volume, "Games/Cocoon/downloaded_media/gc/icon/Zelda.png")
+        put(volume, "Games/Cocoon/downloaded_media/gc/icon/Quest.png")
         assertEquals(File(volume, "Games/Cocoon/downloaded_media"), Detect.root(FrontEnd.COCOON, listOf(volume)))
         File(volume, "Cocoon").mkdirs()
         assertEquals(File(volume, "Cocoon/downloaded_media"), Detect.root(FrontEnd.COCOON, listOf(volume)))
@@ -231,8 +233,8 @@ class CoreTest {
 
     @Test fun `what was read can be saved and used again`() {
         val volume = temp.newFolder("saved")
-        put(volume, "Cocoon/downloaded_media/gc/icon/Zelda.png")
-        put(volume, "Roms/gc/Zelda.iso")
+        put(volume, "Cocoon/downloaded_media/gc/icon/Quest.png")
+        put(volume, "Roms/gc/Quest.iso")
         val root = File(volume, "Cocoon/downloaded_media")
         val library = CocoonLayout.scan(root)
         val file = File(temp.root, "snapshot")
@@ -240,8 +242,8 @@ class CoreTest {
         Snapshot(mapOf(FrontEnd.COCOON to root), emptySet(), mapOf(FrontEnd.COCOON to library), RomIndex.scan(listOf(File(volume, "Roms")), library.systems)).save(file)
         val loaded = Snapshot.load(file)!!
         assertEquals(library.games, loaded.libraries.getValue(FrontEnd.COCOON).games)
-        assertEquals(1, loaded.roms.find("gc", "Zelda").size)
-        assertTrue(loaded.roms.lacks("gc", "Metroid"))
+        assertEquals(1, loaded.roms.find("gc", "Quest").size)
+        assertTrue(loaded.roms.lacks("gc", "Orbit"))
         file.writeText("from another version")
         assertNull(Snapshot.load(file))
     }
@@ -250,12 +252,86 @@ class CoreTest {
         put(iisu, "gba/Done/icon.png")
         put(iisu, "gba/More/icon.png")
         put(iisu, "gba/More/Emerald/icon.png")
-        put(iisu, "sfc/Mario/icon.png")
-        put(iisu, "snes/Mario/icon.png")
-        put(iisu, "snes/Mario/title.png")
+        put(iisu, "sfc/Marble/icon.png")
+        put(iisu, "snes/Marble/icon.png")
+        put(iisu, "snes/Marble/title.png")
         put(cocoon, "gba/icon/Done.png")
         put(cocoon, "gba/icon/Extra.png")
         val games = plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon)
-        assertEquals(listOf("Done" to 0, "Emerald" to 1, "Extra" to 0, "Mario" to 2), games.map { it.target.name to it.items.size })
+        assertEquals(listOf("Done" to 0, "Emerald" to 1, "Extra" to 0, "Marble" to 2), games.map { it.target.name to it.items.size })
+    }
+
+    @Test fun `select all only touches the system on screen`() {
+        put(iisu, "gba/A/icon.png")
+        put(iisu, "gba/B/icon.png")
+        put(iisu, "gc/C/icon.png")
+        val start = UiState(games = plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon), pickedSystem = "gba", excluded = setOf("gc//C", "gba//A"))
+        assertEquals(listOf("B"), start.chosen.map { it.target.name })
+        val all = start.toggleAll()
+        assertEquals(listOf("A", "B"), all.chosen.map { it.target.name })
+        val none = all.toggleAll()
+        assertTrue(none.chosen.isEmpty())
+        assertEquals(setOf("gc//C", "gba//A", "gba//B"), none.excluded)
+    }
+
+    @Test fun `single images can be picked, even over existing art`() {
+        listOf("icon", "title", "hero_1").forEach { put(iisu, "gba/Full/$it.png"); put(iisu, "gba/New/$it.png") }
+        listOf("icon", "logo", "hero").forEach { put(cocoon, "gba/$it/Full.png", "old $it") }
+        val start = UiState(games = plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon))
+        val (full, new) = start.games
+        assertEquals(3, start.items.size)
+
+        val one = start.toggleImage(full, ArtKind.HERO)
+        assertEquals(listOf(ArtKind.HERO), one.ticked(full).map { it.kind })
+        assertEquals("old hero", one.ticked(full).single().replaces.single().readText())
+        assertEquals(listOf(ArtKind.ICON, ArtKind.HERO), one.toggleImage(full, ArtKind.ICON).ticked(full).map { it.kind })
+        assertTrue(one.toggleImage(full, ArtKind.HERO).ticked(full).isEmpty())
+
+        // A whole game, off and on again. With nothing missing, that means replacing all of it.
+        assertEquals(3, start.toggleGame(full).ticked(full).size)
+        assertTrue(start.toggleGame(full).toggleGame(full).ticked(full).isEmpty())
+        assertTrue(start.toggleGame(new).ticked(new).isEmpty())
+        assertEquals(3, start.toggleGame(new).toggleGame(new).ticked(new).size)
+        // Select all never starts replacing things by itself.
+        assertTrue(start.toggleAll().toggleAll().ticked(full).isEmpty())
+
+        val oneGame = start.copy(scope = Scope.GAME, focused = full.id)
+        assertTrue(oneGame.items.isEmpty())
+        assertEquals(1, oneGame.toggleImage(full, ArtKind.LOGO).items.size)
+        assertEquals(3, oneGame.toggleGame(full).items.size)
+        assertEquals(3, oneGame.toggleGame(new).items.size)
+    }
+
+    @Test fun `one of several heroes can be chosen`() {
+        listOf("hero_1.png", "hero_2.jpg", "hero_10.png", "icon.png").forEach { put(iisu, "gba/A/$it") }
+        val start = UiState(games = plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon))
+        val game = start.games.single()
+        val heroes = game.source.series.getValue(ArtKind.HERO)
+        assertEquals(listOf("hero_1.png", "hero_2.jpg", "hero_10.png"), heroes.map { it.name })
+        assertEquals(setOf(ArtKind.HERO), game.source.series.keys)
+
+        fun UiState.hero() = ticked(game).singleOrNull { it.kind == ArtKind.HERO }
+        val second = start.choose(game, ArtKind.HERO, heroes[1])
+        assertEquals(heroes[1], second.hero()!!.source)
+        assertEquals("A.jpg", second.hero()!!.target.name)
+        assertEquals(2, second.items.size)
+        assertNull(second.choose(game, ArtKind.HERO, heroes[1]).hero())
+        assertEquals(heroes[2], second.choose(game, ArtKind.HERO, heroes[1]).choose(game, ArtKind.HERO, heroes[2]).hero()!!.source)
+    }
+
+    @Test fun `art copied into iiSU goes first, the rest stay, and undo restores the order`() {
+        listOf("hero_1.png", "hero_2.jpg", "icon.png").forEach { put(iisu, "gba/A/$it", "old $it") }
+        put(cocoon, "gba/hero/A.jpg", "new hero")
+        put(cocoon, "gba/icon/A.png", "new icon")
+        val before = tree(iisu)
+        val run = plan(FrontEnd.COCOON, cocoon, FrontEnd.IISU, iisu, replace = true).copy()
+        assertEquals(
+            mapOf("gba/A/hero_1.jpg" to "new hero", "gba/A/hero_2.jpg" to "old hero_2.jpg", "gba/A/hero_3.png" to "old hero_1.png", "gba/A/icon.png" to "new icon"),
+            tree(iisu),
+        )
+        // It's there now, so a second run has nothing to do.
+        assertEquals(emptySet<String>(), plan(FrontEnd.COCOON, cocoon, FrontEnd.IISU, iisu, replace = true).targets(iisu))
+        Copier(backups).undo(run.run!!)
+        assertEquals(before, tree(iisu))
     }
 }

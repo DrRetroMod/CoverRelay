@@ -51,6 +51,10 @@ class MainActivity : ComponentActivity() {
             RelayTheme(s) { if (s.dual && s.controlsOnSecond) Showcase(s) else Controls(s, vm, ::openAccessSetting) }
         }
         lifecycleScope.launch {
+            // Posted, because the tap that changes this may come from the screen about to close.
+            vm.state.map { it.useSecond }.distinctUntilChanged().collect { window.decorView.post { updateSecondScreen() } }
+        }
+        lifecycleScope.launch {
             vm.state.map { it.overlay is Overlay.Copying }.distinctUntilChanged().collect { copying ->
                 if (copying) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -84,12 +88,13 @@ class MainActivity : ComponentActivity() {
     private fun updateSecondScreen() {
         if (!started) return
         val here = display?.displayId ?: Display.DEFAULT_DISPLAY
-        val other = displays.displays.firstOrNull { it.displayId != here && it.state != Display.STATE_OFF }
+        val available = displays.displays.firstOrNull { it.displayId != here && it.state != Display.STATE_OFF }
+        val other = available.takeIf { vm.state.value.useSecond }
         if (second?.display?.displayId != other?.displayId) {
             second?.dismiss()
             second = other?.let { runCatching { SecondScreen(it).apply { show() } }.getOrNull() }
         }
-        vm.setDual(second != null)
+        vm.setDual(second != null, available != null)
     }
 
     /** The gamepad talks to whichever screen has focus, but should always drive the controls. */
@@ -108,6 +113,7 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> if (down && !vm.back()) moveTaskToBack(true)
             KeyEvent.KEYCODE_BUTTON_X -> if (down && idle) secondary(vm)
             KeyEvent.KEYCODE_BUTTON_Y -> if (down && idle) vm.askToCopy()
+            KeyEvent.KEYCODE_BUTTON_THUMBL -> if (down && idle) vm.toggleAll()
             KeyEvent.KEYCODE_BUTTON_L1 -> if (down && idle) vm.cycleSystem(-1)
             KeyEvent.KEYCODE_BUTTON_R1 -> if (down && idle) vm.cycleSystem(1)
             else -> return pass(event)

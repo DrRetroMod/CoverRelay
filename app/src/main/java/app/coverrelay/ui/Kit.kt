@@ -38,6 +38,7 @@ val Ink = Color(0xFFF1F3EE)
 /** The logo's red, used until there's a destination to take a colour from. */
 val Brand = Color(0xFFE5432D)
 val Muted = Color(0xFFA3AFB3)
+val Caution = Color(0xFFFFD166)
 val Soft = RoundedCornerShape(10.dp)
 
 /** Each front end has a colour, and the app takes on the colour of wherever the art is going. */
@@ -59,6 +60,15 @@ fun RelayTheme(s: UiState, content: @Composable () -> Unit) {
 fun Label(text: String, modifier: Modifier = Modifier, color: Color = Ink, size: Int = 14, bold: Boolean = false, lines: Int = 1) =
     Text(text, modifier, color, size.sp, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
         lineHeight = (size * 1.35f).sp, maxLines = lines, overflow = TextOverflow.Ellipsis)
+
+/** For things worth a pause before going on. */
+@Composable
+fun Warning(text: String) = Row(
+    Modifier.fillMaxWidth().clip(Soft).background(Caution.copy(alpha = 0.12f)).padding(12.dp, 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+) {
+    Box(Modifier.size(22.dp).background(Caution, CircleShape), Alignment.Center) { Label("!", color = Ground, bold = true) }
+    Label(text, Modifier.weight(1f), Caution, lines = 4)
+}
 
 /** False for everything behind a dialog, so neither touch nor gamepad can reach it. */
 val LocalReachable = compositionLocalOf { true }

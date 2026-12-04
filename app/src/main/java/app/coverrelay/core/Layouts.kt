@@ -52,6 +52,9 @@ sealed class Layout(val frontEnd: FrontEnd) {
         return total.get()
     }
 
+    /** New names for [old] art, so it stays in use behind a new image. Empty if this front end has one image of this kind. */
+    open fun keepAs(kind: ArtKind, old: List<File>, series: List<File>): List<File> = emptyList()
+
     /** [extension] is lower case. */
     abstract fun target(root: File, location: Location, kind: ArtKind, extension: String): File
 
@@ -110,26 +113,33 @@ object IisuLayout : Layout(FrontEnd.IISU) {
                 children.filter { !it.isImage() }.forEach { visit(it, system, inner, depth + 1) }
             }
             if (depth == 0) return
-            val art = artIn(children, quick)
-            if (art.isEmpty()) return
+            val numbered = artIn(children, quick)
+            if (numbered.isEmpty()) return
+            // The first in the sequence maps to the other front ends' single slot.
+            val art = numbered.mapValues { it.value.first() }
+            val series = numbered.filterValues { it.size > 1 }.mapValues { it.value.map { files -> files.first() } }
             // A multi-disc game has its discs inside, named after it. Anything else with games inside is a grouping folder.
             val inside = games.drop(before)
             val isFolder = inside.isNotEmpty() && inside.none { it.location.name.startsWith(dir.name) }
-            games += GameArt(Location(system, subfolder, dir.name), art, isFolder)
+            games += GameArt(Location(system, subfolder, dir.name), art, isFolder, series)
         }
         visit(folder, folder.name, "", 0)
         return games
     }
 
-    private fun artIn(files: List<File>, quick: Boolean): Map<ArtKind, List<File>> {
+    private fun artIn(files: List<File>, quick: Boolean): Map<ArtKind, List<List<File>>> {
         val images = files.filter { it.isArtwork(quick) }
         return names.mapNotNull { (kind, pattern) ->
-            // Numbered art: only the first in the sequence maps to the other front ends' single slot.
             images.mapNotNull { f -> pattern.matchEntire(f.nameWithoutExtension)?.let { f to (it.groupValues.getOrNull(1)?.toIntOrNull() ?: 0) } }
                 .groupBy({ it.second }, { it.first })
-                .minByOrNull { it.key }
-                ?.let { kind to it.value.newestFirst() }
+                .toSortedMap().values.map { it.newestFirst() }.takeIf { it.isNotEmpty() }?.let { kind to it }
         }.toMap()
+    }
+
+    override fun keepAs(kind: ArtKind, old: List<File>, series: List<File>): List<File> {
+        val pattern = names.getValue(kind)
+        val last = (old + series).mapNotNull { pattern.matchEntire(it.nameWithoutExtension)?.groupValues?.getOrNull(1)?.toIntOrNull() }.maxOrNull() ?: return emptyList()
+        return old.map { File(it.parentFile, "${it.name.substringBefore('_')}_${last + 1}.${it.extension}") }
     }
 
     override fun target(root: File, location: Location, kind: ArtKind, extension: String): File {
