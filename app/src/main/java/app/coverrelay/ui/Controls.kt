@@ -335,11 +335,16 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
         Column(Modifier.focusProperties { exit = { FocusRequester.Cancel } }.focusGroup().widthIn(max = 520.dp).clip(Soft).background(Panel).padding(20.dp), Arrangement.spacedBy(14.dp)) {
             when (overlay) {
                 Overlay.Route -> {
-                    Label("Copy art", size = 20, bold = true)
+                    Label("Copy between", size = 20, bold = true)
                     RouteRow("From", s.from, first, vm::setFrom)
                     RouteRow("To", s.to, onPick = vm::setTo)
-                    Action("Done") { vm.back() }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Action("Done") { vm.back() }
+                        if (s.to != FrontEnd.IISU) Action("Copy emulators", primary = false) { vm.showEmulators() }
+                    }
+                    if (s.to == FrontEnd.IISU) Label("Emulators can't be copied to iiSU yet, only from it.", color = Muted, lines = 2)
                 }
+                is Overlay.Emulators -> Emulators(overlay, s, vm, first)
                 Overlay.Systems -> {
                     Label("Choose a system", size = 20, bold = true)
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
@@ -445,7 +450,7 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                 is Overlay.Undo -> {
                     Label("Undo this copy?", size = 20, bold = true)
                     Label(overlay.label, color = Muted, lines = 2)
-                    Warning("This removes the images it copied and puts back any it replaced. It can't be redone.")
+                    Warning("This removes what it copied and puts back anything it replaced. It can't be redone.")
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Action("Undo it") { vm.undo(overlay.run) }
                         Action("Cancel", Modifier.focusRequester(first), primary = false) { vm.show(Overlay.History) }
@@ -466,8 +471,8 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                 }
                 is Overlay.Browse -> {
                     val folders = remember(overlay.dir) { vm.folders(overlay.dir) }
-                    Label("Choose the ${overlay.frontEnd.label} folder", size = 20, bold = true)
-                    Label(overlay.dir?.path ?: s.roots[overlay.frontEnd]?.let { "Now using ${it.path}" } ?: if (overlay.frontEnd == FrontEnd.RETROHRAI) "The one you chose during its own setup" else "Not found yet", color = Muted, lines = 2)
+                    Label(if (overlay.backups) "Where does iiSU save its backups?" else "Choose the ${overlay.frontEnd.label} folder", size = 20, bold = true, lines = 2)
+                    Label(overlay.dir?.path ?: if (overlay.backups) "CoverRelay reads iiSU's emulators from its newest backup. Choose the folder you picked for backups in iiSU." else s.roots[overlay.frontEnd]?.let { "Now using ${it.path}" } ?: if (overlay.frontEnd == FrontEnd.RETROHRAI) "The one you chose during its own setup" else "Not found yet", color = Muted, lines = 3)
                     LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(folders, key = { it.path }) { f ->
                             Row(Modifier.fillMaxWidth().press { vm.show(overlay.copy(dir = f)) }.background(Raised).padding(12.dp)) {
@@ -476,7 +481,7 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (overlay.dir == null && overlay.frontEnd in s.picked && overlay.frontEnd != FrontEnd.RETROHRAI) Action("Find it for me") { vm.useRoot(overlay.frontEnd, null) }
+                        if (overlay.dir == null && !overlay.backups && overlay.frontEnd in s.picked && overlay.frontEnd != FrontEnd.RETROHRAI) Action("Find it for me") { vm.useRoot(overlay.frontEnd, null) }
                         overlay.dir?.let { Action("Use this folder") { vm.pick(overlay.frontEnd, it) } }
                         Action("Back", Modifier.focusRequester(first), primary = false) { vm.back() }
                     }

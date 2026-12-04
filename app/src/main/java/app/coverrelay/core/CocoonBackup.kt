@@ -10,9 +10,11 @@ import java.util.Date
 import java.util.Locale
 
 /**
+ * Makes backups for Cocoon to restore, as its database is private. Cocoon's own backups are never changed.
+ *
  * Cocoon only shows art its private database lists, so it ignores new files for games it hasn't scraped. Its Game data
- * backups hold that list. This makes a small backup with the missing art added, for Cocoon to restore.
- * It holds only the games that gain art. Cocoon's own backups are never changed.
+ * backups hold that list, so [addArt] makes one with the missing art added, and only the games that gain art.
+ * They also hold which emulator opens each system and game, which [setEmulators] changes.
  */
 class CocoonBackup(private val media: File) {
     data class Added(val games: Int, val images: Int, val folder: File?)
@@ -33,19 +35,31 @@ class CocoonBackup(private val media: File) {
     private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 
     fun addArt(now: Date = Date()): Added {
+        val backup = open()
+        var images = 0
+        val games = backup.games.map { JSONObject(it) }.filter { game -> link(game).also { images += it } > 0 }
+        if (games.isEmpty()) return Added(0, 0, null)
+        return Added(games.size, images, save(backup, games.map { it.toString() }, "art", now))
+    }
+
+    private class Backup(val folder: File, val manifest: JSONObject, val header: JSONObject, val games: List<String>)
+
+    private fun open(): Backup {
         val (folder, manifest) = newest() ?: throw IOException("Cocoon has no Game data backup yet")
-        val payload = manifest.gameData()!!
-        val lines = File(folder, payload.getString("file_name")).readLines().filter { it.isNotBlank() }
+        val lines = File(folder, manifest.gameData()!!.getString("file_name")).readLines().filter { it.isNotBlank() }
         val header = JSONObject(lines.first())
         if (manifest.optInt("version") != 1 || header.optString("format") != "cocoon_metadata" || header.optInt("version") != 3) {
             throw IOException("This version of Cocoon makes a kind of backup CoverRelay doesn't know yet")
         }
-        var images = 0
-        val games = lines.drop(1).map { JSONObject(it) }.filter { game -> link(game).also { images += it } > 0 }
-        if (games.isEmpty()) return Added(0, 0, null)
+        return Backup(folder, manifest, header, lines.drop(1))
+    }
 
+    /** Saves a backup of these games. [purpose] tells CoverRelay's backups apart, and only the newest of each is kept. */
+    private fun save(backup: Backup, games: List<String>, purpose: String, now: Date, extras: (File) -> Unit = {}): File {
+        val (manifest, header) = backup.manifest to backup.header
+        val payload = manifest.gameData()!!
         header.put("recordCount", games.size).put("createdAt", now.time)
-        val data = (listOf(header) + games).joinToString("") { "$it\n" }.toByteArray()
+        val data = (listOf(header.toString()) + games).joinToString("") { "$it\n" }.toByteArray()
         fun JSONObject.count() = put("processed_count", games.size).put("restored_count", games.size)
             .put("skipped_count", 0).put("warning_count", 0).put("deferred_count", 0).put("incompatible_count", 0)
         payload.put("byte_count", data.size).put("sha256", MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) })
@@ -59,14 +73,57 @@ class CocoonBackup(private val media: File) {
         // Built under a hidden name, so Cocoon never sees half a backup.
         val draft = File(backups, ".coverrelay-draft")
         draft.deleteRecursively()
+        extras(draft)
         File(draft, payload.getString("file_name")).apply { parentFile!!.mkdirs() }.writeBytes(data)
         File(draft, MANIFEST).writeText(manifest.toString(2))
-        File(draft, MARK).createNewFile()
-        backups.listFiles().orEmpty().filter { it != draft && File(it, MARK).exists() }.forEach { it.deleteRecursively() }
+        File(draft, MARK).writeText(purpose)
+        backups.listFiles().orEmpty().filter { it != draft && File(it, MARK).let { mark -> mark.exists() && mark.readText().ifEmpty { "art" } == purpose } }.forEach { it.deleteRecursively() }
         val done = File(backups, "cocoon_backup_" + SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.ROOT).format(now))
         if (!draft.renameTo(done)) throw IOException("The backup couldn't be saved")
-        return Added(games.size, images, done)
+        return done
     }
+
+    /** The emulator chosen for each system, and for games that have their own. */
+    fun emulators(names: EmulatorNames): Choices? {
+        val made = made() ?: return null
+        val backup = open()
+        // It's near the top, and the rest can be long.
+        val systems = gamelists(backup.folder).associate { it.parentFile!!.name to it.useLines { lines -> lines.take(20).firstNotNullOfOrNull(player::find) }?.groupValues?.get(1) }
+        val games = backup.games.map { JSONObject(it) }.filter { it.optJSONObject("identity")?.isNull("file_name") == false }
+            .map { Triple(it.getJSONObject("identity").getString("platform_id"), it.getJSONObject("identity").getString("file_name"), it.optJSONObject("fields")) }
+        fun chosen(system: String, file: String?, id: String?) =
+            id?.takeIf { it.isNotEmpty() && it != "__none__" }?.let { Chosen(system, file, names.find(FrontEnd.COCOON, system, it) ?: emulatorOf(it)) }
+        return Choices(
+            made, systems.keys,
+            systems.mapNotNull { chosen(it.key, null, it.value) } + games.mapNotNull { (system, file, fields) -> chosen(system, file, fields?.takeIf { !it.isNull("playerId") }?.getString("playerId")) },
+            locator(games.map { it.first to it.second }),
+        )
+    }
+
+    /** Everything else in the backup stays as it was. */
+    fun setEmulators(changes: List<EmulatorPlan>, now: Date = Date()): File {
+        val backup = open()
+        val ids = changes.associate { (it.system to it.file) to it.to!!.id }
+        val games = backup.games.map { line ->
+            val game = JSONObject(line)
+            val identity = game.optJSONObject("identity")?.takeIf { !it.isNull("file_name") }
+            val id = identity?.let { ids[it.getString("platform_id") to it.getString("file_name")] }
+            if (id == null) line else game.apply { getJSONObject("fields").put("playerId", id) }.toString()
+        }
+        return save(backup, games, "emulators", now) { draft ->
+            gamelists(backup.folder).forEach { file ->
+                val text = file.readText()
+                val id = ids[file.parentFile!!.name to null]
+                val tag = "<cocoon:defaultplayerid>$id</cocoon:defaultplayerid>"
+                File(draft, file.relativeTo(backup.folder).path).apply { parentFile!!.mkdirs() }.writeText(
+                    if (id == null) text else player.find(text)?.let { text.replaceRange(it.range, tag) } ?: text.replaceFirst("<gameList>", "<gameList>\n\t$tag"),
+                )
+            }
+        }
+    }
+
+    private fun gamelists(backup: File) =
+        File(backup, "categories/metadata").listFiles().orEmpty().map { File(it, "gamelist.xml") }.filter { it.isFile }.sortedBy { it.path }
 
     /** Points a game at the art in Cocoon's folder it doesn't have yet, and says how many images that was. */
     private fun link(game: JSONObject): Int {
@@ -104,6 +161,7 @@ class CocoonBackup(private val media: File) {
         const val MANIFEST = "manifest.json"
         const val MARK = ".coverrelay"
         const val GAME_DATA = "metadata"
+        val player = Regex("<cocoon:defaultplayerid>([^<]*)</cocoon:defaultplayerid>")
         val slots = mapOf(
             ArtKind.ICON to "boxArt", ArtKind.LOGO to "logo", ArtKind.HERO to "hero",
             ArtKind.SCREENSHOT to "screenshotGameplay", ArtKind.TITLE_SCREEN to "screenshotTitle",

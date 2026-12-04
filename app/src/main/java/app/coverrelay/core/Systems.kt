@@ -31,6 +31,8 @@ object Systems {
         "3ds" to "n3ds",
         // RetroHrai!'s names.
         "master" to "mastersystem", "vita" to "psvita", "lynx" to "atarilynx", "jaguar" to "atarijaguar", "jaguarcd" to "atarijaguarcd",
+        "coleco" to "colecovision", "ws" to "wonderswan", "wsc" to "wonderswancolor", "gw" to "gameandwatch",
+        "cpc" to "amstradcpc", "appleii" to "apple2", "flash" to "adobeflash", "cdi" to "cdimono1",
     )
     private val numbered = Regex("_\\d+$")
 

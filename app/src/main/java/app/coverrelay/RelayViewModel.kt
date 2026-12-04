@@ -41,7 +41,10 @@ sealed interface Overlay {
     data class Undo(val run: File, val label: String) : Overlay
     /** [keep] newest copies stay. */
     data class DeleteBackups(val keep: Int) : Overlay
-    data class Browse(val frontEnd: FrontEnd, val dir: File?) : Overlay
+    /** Chooses where a front end's art is, or with [backups] where iiSU saves its backups. */
+    data class Browse(val frontEnd: FrontEnd, val dir: File?, val backups: Boolean = false) : Overlay
+    /** [plans] is null while they're being read. [made] says how recent the backups they came from are. */
+    data class Emulators(val plans: List<EmulatorPlan>? = null, val picks: Set<EmulatorPlan> = emptySet(), val made: String = "") : Overlay
     data class StartHere(val frontEnd: FrontEnd, val dir: File, val root: File) : Overlay
 }
 
@@ -380,6 +383,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
             show(overlay.copy(dir = if (overlay.dir in storage.volumes) null else overlay.dir.parentFile))
         } else {
             val fromOptions = overlay is Overlay.History || overlay is Overlay.Undo || overlay is Overlay.DeleteBackups || overlay is Overlay.Browse || overlay is Overlay.StartHere
+            if (overlay is Overlay.Browse && overlay.backups) return true.also { show(Overlay.Route) }
             show(if (fromOptions && _state.value.ready) Overlay.Options else null)
         }
         return true
@@ -390,6 +394,10 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
         else dir.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.sortedBy { it.name.lowercase() }.orEmpty()
 
     fun pick(frontEnd: FrontEnd, dir: File) {
+        if ((_state.value.overlay as? Overlay.Browse)?.backups == true) {
+            prefs.edit().putString("iisuBackups", dir.path).apply()
+            return showEmulators()
+        }
         when (val pick = Layout.of(frontEnd).check(dir)) {
             is Pick.Found -> useRoot(frontEnd, pick.root)
             is Pick.Empty -> show(Overlay.StartHere(frontEnd, dir, pick.root))
@@ -477,14 +485,97 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val emulatorNames by lazy { getApplication<Application>().assets.open("emulators.tsv").bufferedReader().use { r -> EmulatorNames(r.readLines().asSequence()) } }
+
+    private fun retroHraiBackups() = _state.value.roots[FrontEnd.RETROHRAI]?.parentFile?.let { RetroHraiEmulators(File(it, "Backups"), emulatorNames) }
+
+    /** Its artwork can be kept somewhere else. */
+    private fun esdeEmulators(): EsdeEmulators? {
+        val home = (listOfNotNull(_state.value.roots[FrontEnd.ESDE]?.parentFile) + storage.volumes.map { File(it, "ES-DE") }).firstOrNull { File(it, "gamelists").isDirectory }
+        return home?.let { EsdeEmulators(it, snapshot?.roms ?: RomIndex.EMPTY, emulatorNames) }
+    }
+
+    private fun choices(frontEnd: FrontEnd): Choices? = when (frontEnd) {
+        FrontEnd.IISU -> prefs.getString("iisuBackups", null)?.let { IisuEmulators(File(it)).read() }
+        FrontEnd.COCOON -> cocoonBackup()?.emulators(emulatorNames)
+        FrontEnd.ESDE -> esdeEmulators()?.read()
+        FrontEnd.RETROHRAI -> retroHraiBackups()?.read()
+    }
+
+    fun showEmulators() {
+        val (from, to) = _state.value.run { from to to }
+        show(Overlay.Emulators())
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val (a, b) = listOf(from, to).map { f -> choices(f) ?: return@runCatching missingEmulators(f) }
+                    val made = listOf(from to a, to to b).mapNotNull { (f, read) ->
+                        read.made?.let { "${f.label}, ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(it)}" }
+                    }.joinToString("  ·  ")
+                    Overlay.Emulators(EmulatorPlan.make(a, b, to, emulatorNames), made = made)
+                }.getOrElse { Overlay.Message("The emulators couldn't be read", it.message ?: "Unknown error") }
+            }
+            // It may have been closed meanwhile.
+            _state.update { if (it.overlay == Overlay.Emulators()) it.copy(overlay = result) else it }
+        }
+    }
+
+    private fun missingEmulators(frontEnd: FrontEnd): Overlay = when (frontEnd) {
+        FrontEnd.IISU -> Overlay.Browse(FrontEnd.IISU, null, backups = true)
+        FrontEnd.COCOON -> Overlay.Message("Cocoon needs a backup first", "CoverRelay reads Cocoon's emulators from its backups. In Cocoon, open Settings, Library & Data, Backup, and back up Game data. Then try again.")
+        FrontEnd.ESDE -> Overlay.Message("ES-DE's gamelists weren't found", "Open ES-DE once, close it, then try again.")
+        FrontEnd.RETROHRAI -> Overlay.Message("RetroHrai! needs a backup first", "CoverRelay reads RetroHrai!'s emulators from its backups. In RetroHrai!, open Settings, Backups, and export one. Then try again.")
+    }
+
+    fun pickEmulators(picks: Set<EmulatorPlan>) = _state.update { s -> (s.overlay as? Overlay.Emulators)?.let { s.copy(overlay = it.copy(picks = picks)) } ?: s }
+
+    fun copyEmulators() {
+        val s = _state.value
+        val picks = (s.overlay as? Overlay.Emulators)?.picks?.toList().orEmpty()
+        if (copy?.isActive == true || picks.isEmpty()) return
+        val title = if (picks.size == 1) "1 emulator" else "${picks.size} emulators"
+        show(Overlay.Emulators())
+        copy = viewModelScope.launch {
+            val message = withContext(Dispatchers.IO) {
+                runCatching {
+                    when (s.to) {
+                        FrontEnd.IISU -> error("iiSU's emulators can't be changed yet")
+                        FrontEnd.COCOON -> {
+                            cocoonBackup()!!.setEmulators(picks)
+                            Overlay.Message("$title ready for Cocoon", "Last step: in Cocoon, open Settings, Library & Data, Backup. Restore the newest one, with only Game data chosen.")
+                        }
+                        FrontEnd.RETROHRAI -> {
+                            retroHraiBackups()!!.write(picks)
+                            Overlay.Message(
+                                "$title ready for RetroHrai!", "Last step: in RetroHrai!, open Settings, Backups. Restore CoverRelay_emulators and choose Overwrite.\n\n" +
+                                    "That backup only holds the emulators you picked, so nothing else is overwritten. Merge would keep the old ones.",
+                            )
+                        }
+                        FrontEnd.ESDE -> {
+                            val drafts = File(getApplication<Application>().cacheDir, "gamelists").apply { deleteRecursively() }
+                            val result = copier.run(esdeEmulators()!!.write(picks, drafts), "Emulators, ${s.from.label} to ES-DE")
+                            drafts.deleteRecursively()
+                            result.failures.firstOrNull()?.let { Overlay.Message("Some emulators weren't copied", "${it.file.parentFile?.name}: ${it.reason}", result.run) }
+                                ?: Overlay.Message("$title copied to ES-DE", "Open ES-DE to use them.", result.run)
+                        }
+                    }
+                }.getOrElse { Overlay.Message("The emulators weren't copied", it.message ?: "Unknown error") }
+            }
+            show(message)
+            measureBackups()
+        }
+    }
+
     fun runs(): List<Pair<File, String>> = copier.runs().map { it to "${copier.label(it)}, ${it.name.take(10)} ${it.name.substring(11, 13)}:${it.name.substring(13, 15)}" }
 
     fun undo(run: File) {
         if (copy?.isActive == true) return
         copy = viewModelScope.launch {
+            val emulators = copier.label(run).startsWith("Emulators")
             val result = withContext(Dispatchers.IO) { runCatching { copier.undo(run) } }
             show(result.fold({
-                Overlay.Message("Copy undone", "${images(it.undone)} taken back." + if (it.kept > 0) " ${it.kept} had changed since, so they were left alone." else "")
+                if (emulators) Overlay.Message("Copy undone", if (it.kept > 0) "ES-DE has changed ${it.kept} of its gamelists since, so they were left alone." else "ES-DE's emulators are back to what they were.")
+                else Overlay.Message("Copy undone", "${images(it.undone)} taken back." + if (it.kept > 0) " ${it.kept} had changed since, so they were left alone." else "")
             }, { Overlay.Message("Couldn't undo everything", it.message ?: "Unknown error") }))
             measureBackups()
             rescan(roms = false)

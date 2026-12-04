@@ -22,8 +22,9 @@ Copies your game artwork between **iiSU**, **Cocoon**, **ES-DE** and **RetroHrai
 - **Adds art to games you haven't scraped in Cocoon**, with [one extra step](#art-not-showing-in-cocoon).
 - **Leaves existing art alone** unless you choose to replace it.
 - **Keeps images as they are**, except where a PNG replaces a JPG in Cocoon or RetroHrai!. In Cocoon, [you choose what happens](#pngs-replacing-jpgs-in-cocoon).
+- **Copies emulator choices too**, so a system or game opens in [the same emulator](#copying-emulators) everywhere.
 - **Notices changes made outside the app.** It checks your artwork each time you open it or come back to it.
-- **Can undo any copy.** Files it replaces are backed up first, in `CoverRelay/backups` on internal storage.
+- **Can undo any copy of artwork.** Files it replaces are backed up first, in `CoverRelay/backups` on internal storage.
 - **Works with a gamepad or touch**, on one screen or two.
 - **Stays offline.** It has no internet permission.
 
@@ -119,9 +120,23 @@ Cocoon looks for the exact file it knows, so a game with `icon.jpg` won't show a
 
 Copying out of Cocoon checks what each image really is, so a PNG with a `.jpg` name becomes a `.png` again.
 
+### Copying emulators
+
+This copies which emulator or RetroArch core opens each system, and any game that has its own. It works from any front end to Cocoon, ES-DE or RetroHrai!. It's new, so start with one system.
+
+1. Back up iiSU, Cocoon (**Game data**) or RetroHrai!, whichever you're copying between. CoverRelay reads their choices from those backups. ES-DE doesn't need one, but close it first.
+2. Tap the first button at the top, choose **From** and **To**, then **Copy emulators**. The first time you copy from iiSU, choose the folder it saves backups in.
+3. Select the ones you want and choose **Copy**.
+4. Finish in the other front end:
+   - **Cocoon:** Settings → Library & Data → Backup. Restore the newest backup, with only **Game data** chosen.
+   - **RetroHrai!:** Settings → Backups. Restore **CoverRelay_emulators** and choose **Overwrite**. It only holds the emulators you picked, so nothing else is overwritten.
+   - **ES-DE:** open it again.
+
+Emulators the other front end doesn't support are dimmed. Install the emulators and cores themselves as usual, as CoverRelay only copies the choice.
+
 ### Backups
 
-Every copy can be undone until its backup is deleted. Under **Options**, choose how many copies to keep backups of: the last 5, the last 20 or all of them, which is the default. **Delete** clears them all.
+Every copy of artwork, or of emulators to ES-DE, can be undone until its backup is deleted. Under **Options**, choose how many copies to keep backups of: the last 5, the last 20 or all of them, which is the default. **Delete** clears them all.
 
 > [!CAUTION]
 > A backup holds the only copy of any art that was replaced. Once it's deleted, that art is gone.

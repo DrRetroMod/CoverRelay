@@ -279,6 +279,14 @@ object RetroHraiLayout : Layout(FrontEnd.RETROHRAI) {
             "atarijaguarcd" -> "jaguarcd"
             "sg-1000" -> "sg1000"
             "tg-cd" -> "tgcd"
+            "colecovision" -> "coleco"
+            "wonderswan" -> "ws"
+            "wonderswancolor" -> "wsc"
+            "gameandwatch" -> "gw"
+            "amstradcpc" -> "cpc"
+            "apple2" -> "appleii"
+            "adobeflash" -> "flash"
+            "cdimono1" -> "cdi"
             else -> id
         }
     }
