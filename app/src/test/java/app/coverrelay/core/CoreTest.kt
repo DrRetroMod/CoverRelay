@@ -327,19 +327,19 @@ class CoreTest {
         assertNull(start.toggle(icon))
         assertNull(start.toggle(start.every))
         assertEquals(1, start.missing(icon).items.size)
-        // What's already the same is left out.
-        val checked = start.copy(identical = setOf(c.id to ArtKind.ICON))
-        val both = checked.replaced(icon)
-        assertEquals(listOf("A", "B"), both.items.map { it.target.nameWithoutExtension })
-        assertEquals(true, both.columns[ArtKind.ICON])
-        // One press clears it again, and switching to only the missing ones drops the replacement.
-        assertTrue(both.toggle(icon)!!.items.isEmpty())
-        assertEquals(1, both.missing(icon).items.size)
-        // With nothing missing, the heading still lights up once everything is being replaced.
-        put(cocoon, "gba/icon/A.png", "old")
-        val full = UiState(games = plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon), identical = checked.identical)
-        assertEquals(false, full.columns[ArtKind.ICON])
-        assertEquals(true, full.replaced(icon).columns[ArtKind.ICON])
+        val all = start.replaced(icon)
+        assertEquals(listOf("A", "B", "C"), all.items.map { it.target.nameWithoutExtension })
+        // One press clears it again. With only the missing ones ticked, it asks, so replacing is still on offer.
+        assertTrue(all.toggle(icon)!!.items.isEmpty())
+        assertEquals(true, start.missing(icon).columns[ArtKind.ICON])
+        assertNull(start.missing(icon).toggle(icon))
+        assertFalse(start.missing().allTicked)
+        assertTrue(start.replaced().allTicked)
+        // What's already the same is skipped while copying.
+        val games = all.games.flatMap { game -> game.options.map { it to game } }.toMap()
+        val result = Copier(backups).run(all.items, "test", already = { games.getValue(it).has(it.kind, it.source, Twins()) })
+        assertEquals(2 to 1, result.copied to result.skipped)
+        assertEquals("gba/B", File(cocoon, "gba/icon/B.png").readText())
     }
 
     @Test fun `nothing is selected at first, and selecting a kind covers the games on screen`() {
@@ -353,7 +353,7 @@ class CoreTest {
         val icons = start.missing(setOf(ArtKind.ICON))
         assertEquals(listOf("Icon A"), icons.names())
         assertEquals(mapOf(ArtKind.ICON to true, ArtKind.LOGO to false), icons.columns)
-        assertTrue(icons.toggle(setOf(ArtKind.ICON))!!.items.isEmpty())
+        assertTrue(icons.select(setOf(ArtKind.ICON), emptyMap()).items.isEmpty())
         // Another system's ticks stay.
         val both = icons.copy(pickedSystem = "gc").toggle(setOf(ArtKind.ICON))!!
         assertEquals(listOf("Icon A", "Icon C"), both.names())
@@ -363,8 +363,8 @@ class CoreTest {
         // Select all, from some already selected, then none.
         val all = icons.missing()
         assertEquals(listOf("Icon A", "Logo A", "Logo B"), all.names())
-        assertTrue(all.allTicked)
-        assertTrue(all.toggle(all.every)!!.items.isEmpty())
+        assertFalse(all.allTicked)
+        assertTrue(all.select(all.every, emptyMap()).items.isEmpty())
         // A gap that's filled in the meantime isn't then replaced. An explicit replacement stays.
         val replaceB = all.toggleImage(all.games.single { it.target.name == "B" }, ArtKind.ICON)
         put(cocoon, "gba/icon/A.png", "just added")

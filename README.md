@@ -33,7 +33,7 @@ Copies your game artwork between **iiSU**, **Cocoon** and **ES-DE** on Android h
 - **A whole game:** select the game, then tap its name.
 - **Everything listed:** press **L3** or tap **Select all**.
 
-If the other front end already has some of that art, CoverRelay asks whether to add only what's missing or replace it all. Art that's already the same is skipped. Tap again to clear the selection.
+If the other front end already has some of that art, CoverRelay asks whether to add only what's missing or replace it all. Art that's already the same is skipped while copying. Once everything is selected, tap again to clear it.
 
 <p align="center">
   <img src="docs/select.webp" width="480" alt="A choice between adding only the missing icons and replacing all icons in a system.">

@@ -4,7 +4,7 @@ import java.io.File
 import java.io.IOException
 
 data class Failure(val file: File, val reason: String)
-data class CopyResult(val copied: Int, val failures: List<Failure>, val cancelled: Boolean, val run: File?)
+data class CopyResult(val copied: Int, val failures: List<Failure>, val cancelled: Boolean, val run: File?, val skipped: Int = 0)
 data class UndoResult(val undone: Int, val kept: Int)
 /** How many copies can be undone, and the space their backups take. */
 data class Backups(val copies: Int = 0, val bytes: Long = 0)
@@ -21,27 +21,31 @@ class Copier(
     private val convert: (File, File, String) -> Unit = { source, target, _ -> source.copyTo(target, overwrite = true) },
 ) {
 
-    fun run(items: List<CopyItem>, label: String, cancelled: () -> Boolean = { false }, progress: (Int) -> Unit = {}): CopyResult {
+    /** Skips art that's [already] there. Checking as it goes means nobody waits for it beforehand. */
+    fun run(items: List<CopyItem>, label: String, cancelled: () -> Boolean = { false }, already: (CopyItem) -> Boolean = { false }, progress: (Int) -> Unit = {}): CopyResult {
         val run = newRun()
         File(run, LABEL).writeText(label)
         val failures = mutableListOf<Failure>()
         var copied = 0
+        var skipped = 0
         var stopped = false
         File(run, JOURNAL).bufferedWriter().use { out ->
             fun log(vararg parts: String) { out.write(parts.joinToString("\t")); out.newLine(); out.flush() }
             for ((i, item) in items.withIndex()) {
                 if (cancelled()) { stopped = true; break }
                 try {
-                    copy(item, i, run, ::log)
-                    copied++
+                    if (item.replaces.isNotEmpty() && already(item)) skipped++ else {
+                        copy(item, i, run, ::log)
+                        copied++
+                    }
                 } catch (e: Exception) {
                     failures += Failure(item.target, e.message ?: e.javaClass.simpleName)
                 }
                 progress(i + 1)
             }
         }
-        if (copied == 0) { undo(run); return CopyResult(0, failures, stopped, null) }
-        return CopyResult(copied, failures, stopped, run)
+        if (copied == 0) { undo(run); return CopyResult(0, failures, stopped, null, skipped) }
+        return CopyResult(copied, failures, stopped, run, skipped)
     }
 
     private fun copy(item: CopyItem, index: Int, run: File, log: (Array<String>) -> Unit) {

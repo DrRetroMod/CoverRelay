@@ -264,7 +264,7 @@ private fun Select(overlay: Overlay.Select, s: UiState, vm: RelayViewModel, firs
     val missing = s.copyable(kinds, false)
     val all = s.copyable(kinds, true)
     fun Map<String, Set<ArtKind>>.count() = "%,d".format(values.sumOf { it.size })
-    val replaces = overlay.checked && all != missing
+    val replaces = all != missing
     // iiSU can hold several heroes and screenshots, so there they're added to.
     val replacing = s.visible.any { game -> game.options.any { it.kind in all[game.id].orEmpty() && it.replaces.isNotEmpty() && it.keepAs.isEmpty() } }
     Label("Select ${if (kinds.size == 1) name else "everything"} in ${s.system ?: "all systems"}", size = 20, bold = true, lines = 2)
@@ -274,12 +274,10 @@ private fun Select(overlay: Overlay.Select, s: UiState, vm: RelayViewModel, firs
     }
     if (s.visible.any { game -> s.picks[game.id].orEmpty().any { it in kinds } }) Action("Select none", Modifier.fillMaxWidth(), primary = false) { vm.select(kinds, emptyMap()) }
     Label(
-        if (!overlay.checked) "Checking the art ${s.to.label} already has"
-        else if (!replaces) "${s.to.label} already has the same art${if (missing.isEmpty()) "" else " for the rest"}."
-        else if (replacing) "Replaced art is backed up, so you can undo it." else "The ones already there stay.",
+        if (replacing) "Art that's already the same is skipped. Anything replaced is backed up, so you can undo it." else "The ones already there stay.",
         color = Muted, lines = 3,
     )
-    Action("Cancel", Modifier.focusOn(first.takeIf { missing.isEmpty() && !replaces }), primary = false) { vm.back() }
+    Action("Cancel", primary = false) { vm.back() }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -289,7 +287,7 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
         Box(Modifier.fillMaxSize().background(Ground).clickable { vm.back() }) { Showcase(s) }
         return
     }
-    val first = firstFocus(overlay as? Overlay.Select ?: overlay::class)
+    val first = firstFocus(overlay::class)
     Box(Modifier.fillMaxSize().background(Color(0xE612171A)).clickable(enabled = false) {}.padding(16.dp), Alignment.Center) {
         // Keeps the D-pad inside the dialog.
         Column(Modifier.focusProperties { exit = { FocusRequester.Cancel } }.focusGroup().widthIn(max = 520.dp).clip(Soft).background(Panel).padding(20.dp), Arrangement.spacedBy(14.dp)) {
@@ -343,7 +341,7 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                     Label((if (s.chosen.size == 1) "For ${s.chosen[0].target.name}." else "For ${s.chosen.size} games in ${if (systems.size > 4) "${systems.size} systems" else systems.joinToString(", ")}.") +
                         if (replacing + kept == 0) " Nothing already in ${s.to.label} will change." else "", color = Muted, lines = 4)
                     if (kept > 0) Label("$kept will go in front of images ${s.to.label} already has, which stay.", color = Muted, lines = 3)
-                    if (replacing > 0) Warning("$replacing will replace art ${s.to.label} already has. The old files are backed up, so you can undo this.")
+                    if (replacing > 0) Warning("$replacing will replace art ${s.to.label} already has, unless it's the same. The old files are backed up, so you can undo this.")
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Action("Copy", Modifier.focusRequester(first)) { vm.startCopy() }
                         Action("Cancel", primary = false) { vm.back() }
