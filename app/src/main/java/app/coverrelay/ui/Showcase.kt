@@ -34,7 +34,7 @@ fun Showcase(s: UiState, modifier: Modifier = Modifier) {
         return
     }
     Box(modifier.fillMaxSize()) {
-        game.source.file(ArtKind.HERO)?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        (game.source.file(ArtKind.HERO) ?: game.existing?.file(ArtKind.HERO))?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x9912171A), Color(0xF212171A)))))
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp), Arrangement.spacedBy(12.dp)) {
             Column {
@@ -42,10 +42,10 @@ fun Showcase(s: UiState, modifier: Modifier = Modifier) {
                 Label(game.target.system, color = Muted)
             }
             Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
-                Side(s.from, "copying from", game.source, Modifier.weight(1f))
+                Side(s.from, if (game.items.isEmpty()) "has now" else "copying from", game.source, Modifier.weight(1f))
                 Side(s.to, "has now", game.existing, Modifier.weight(1f))
             }
-            Label(describe(game), color = s.to.color, bold = true, lines = 2)
+            Label(describe(game, s), color = s.to.color, bold = true, lines = 2)
         }
     }
 }
@@ -91,7 +91,8 @@ fun Slot(name: String, file: File?, modifier: Modifier) {
     }
 }
 
-fun describe(game: GamePlan): String {
+fun describe(game: GamePlan, s: UiState): String {
+    if (game.items.isEmpty()) return if (game.source.art.isEmpty()) "Only in ${s.to.label}" else "Nothing to copy"
     fun names(replacing: Boolean) = game.items.filter { it.replaces.isNotEmpty() == replacing }.joinToString(", ") { it.kind.label.lowercase() }
     return listOfNotNull(
         names(false).takeIf { it.isNotEmpty() }?.let { "Adds $it" },

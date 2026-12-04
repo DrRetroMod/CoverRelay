@@ -18,6 +18,7 @@ Copies your game artwork between **iiSU**, **Cocoon** and **ES-DE** on Android h
 
 - **Copies icons, logos, heroes, screenshots and title screens** for games that have the same ROM filename.
 - **Copies as much as you choose:** one game, one system or everything. One system is the default.
+- **Shows every game, or only the ones with something to copy.**
 - **Leaves existing art alone** unless you choose *Replace it*.
 - **Can undo any copy.** Files it replaces are backed up first, in `CoverRelay/backups` on internal storage.
 - **Works with a gamepad or touch**, on one screen or two.

@@ -62,11 +62,12 @@ class RomIndex(private val byName: Map<Pair<String, String>, List<Location>>, va
 }
 
 object Planner {
+    /** Every game in either front end. Most have nothing to copy, so their items are empty. */
     fun plan(from: Library, to: Library, roms: RomIndex, kinds: Set<ArtKind>, replace: Boolean, progress: Progress = Progress()): List<GamePlan> {
         val layout = Layout.of(to.frontEnd)
         val claimed = HashSet<String>()
         progress.total = from.games.size
-        return from.games.mapNotNull { game ->
+        val plans = from.games.mapNotNull { game ->
             progress.read(1)
             progress.finishedOne()
             val at = locate(game, from, to, roms) ?: return@mapNotNull null
@@ -80,8 +81,17 @@ object Planner {
                 if (!claimed.add("$kind/${at.system}/${at.subfolder}/${at.name}".lowercase())) return@mapNotNull null
                 CopyItem(kind, source, layout.target(to.root, at, kind, extension), current)
             }
-            if (items.isEmpty()) null else GamePlan(game, at, existing, items)
-        }.sortedWith(compareBy({ it.target.system }, { it.target.name.lowercase() }))
+            if (game.isFolder && items.isEmpty()) null else GamePlan(game, at, existing, items)
+        }.groupBy { it.id }.values.map { same ->
+            // Two source games can share one target. They make one entry.
+            (same.firstOrNull { it.items.isNotEmpty() } ?: same[0]).copy(items = same.flatMap { it.items })
+        }
+        val covered = plans.map { Systems.canonical(it.target.system) to it.target.name }.toSet()
+        val others = to.games.filter { game ->
+            val at = game.location
+            !game.isFolder && (Systems.canonical(at.system) to at.name) !in covered && !roms.lacks(at.system, at.name)
+        }.map { GamePlan(GameArt(it.location, emptyMap()), it.location, it, emptyList()) }
+        return (plans + others).sortedWith(compareBy({ it.target.system }, { it.target.name.lowercase() }))
     }
 
     private fun locate(game: GameArt, from: Library, to: Library, roms: RomIndex): Location? {

@@ -53,7 +53,9 @@ data class UiState(
     val reading: Boolean = false,
     val steps: List<Step> = emptyList(),
     val matching: Step? = null,
-    val plan: List<GamePlan> = emptyList(),
+    val games: List<GamePlan> = emptyList(),
+    /** Off leaves only games with something to copy. */
+    val showAll: Boolean = true,
     val scope: Scope = Scope.SYSTEM,
     val pickedSystem: String? = null,
     val excluded: Set<String> = emptySet(),
@@ -63,12 +65,13 @@ data class UiState(
     /** Controls on the second screen, artwork on the first. */
     val controlsOnSecond: Boolean = true,
 ) {
+    val plan = if (showAll) games else games.filter { it.items.isNotEmpty() }
     val systems = plan.groupingBy { it.target.system }.eachCount()
     /** Null means every system, which only [Scope.ALL] allows. */
     val system = pickedSystem?.takeIf { it in systems } ?: if (scope == Scope.ALL) null else systems.keys.firstOrNull()
     val visible = if (system == null) plan else plan.filter { it.target.system == system }
     val game = visible.firstOrNull { it.id == focused } ?: visible.firstOrNull()
-    val chosen = if (scope == Scope.GAME) listOfNotNull(game) else visible.filter { it.id !in excluded }
+    val chosen = (if (scope == Scope.GAME) listOfNotNull(game) else visible.filter { it.id !in excluded }).filter { it.items.isNotEmpty() }
     val items = chosen.flatMap { it.items }
     /** Copying waits for this, so it never works from out-of-date information. */
     val scanning = reading || matching != null
@@ -93,6 +96,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
             from = savedRoute("from", FrontEnd.IISU),
             to = savedRoute("to", FrontEnd.COCOON),
             scope = Scope.entries.firstOrNull { it.name == prefs.getString("scope", null) } ?: Scope.SYSTEM,
+            showAll = prefs.getBoolean("showAll", true),
             controlsOnSecond = prefs.getBoolean("controlsOnSecond", true),
         ),
     )
@@ -159,7 +163,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
                 if (from == null || to == null) emptyList() else Planner.plan(from, to, read.roms, s.kinds, s.replace, progress)
             }
             ticker.cancel()
-            _state.update { it.copy(roots = read.roots, picked = read.picked, plan = plan, matching = null) }
+            _state.update { it.copy(roots = read.roots, picked = read.picked, games = plan, matching = null) }
         }
     }
 
@@ -207,7 +211,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun setRoute(from: FrontEnd, to: FrontEnd) {
         prefs.edit().putString("from", from.name).putString("to", to.name).apply()
-        _state.update { it.copy(from = from, to = to, plan = emptyList(), excluded = emptySet(), pickedSystem = null) }
+        _state.update { it.copy(from = from, to = to, games = emptyList(), excluded = emptySet(), pickedSystem = null) }
         match()
     }
 
@@ -220,6 +224,10 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setReplace(replace: Boolean) { _state.update { it.copy(replace = replace) }; match() }
+    fun setShowAll(all: Boolean) {
+        prefs.edit().putBoolean("showAll", all).apply()
+        _state.update { it.copy(showAll = all) }
+    }
     fun setSystem(system: String?) = _state.update { it.copy(pickedSystem = system) }
     fun setScope(scope: Scope) {
         prefs.edit().putString("scope", scope.name).apply()
@@ -227,7 +235,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun focus(id: String) = _state.update { it.copy(focused = id) }
     fun toggleGame(id: String) = _state.update {
-        if (it.scope == Scope.GAME) it.copy(focused = id) else it.copy(focused = id, excluded = if (id in it.excluded) it.excluded - id else it.excluded + id)
+        if (it.scope == Scope.GAME || it.games.none { g -> g.id == id && g.items.isNotEmpty() }) it.copy(focused = id) else it.copy(focused = id, excluded = if (id in it.excluded) it.excluded - id else it.excluded + id)
     }
 
     fun cycleSystem(step: Int) = _state.update {
@@ -271,7 +279,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
     fun useRoot(frontEnd: FrontEnd, root: File?) {
         prefs.edit().putString("root_$frontEnd", root?.path).apply()
         show(null)
-        _state.update { it.copy(plan = emptyList()) }
+        _state.update { it.copy(games = emptyList()) }
         rescan()
     }
 

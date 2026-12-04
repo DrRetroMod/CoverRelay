@@ -41,6 +41,7 @@ fun Controls(s: UiState, vm: RelayViewModel, openAccessSetting: () -> Unit) {
                     Row(Modifier.fillMaxSize().padding(16.dp, 12.dp), Arrangement.spacedBy(16.dp)) {
                         Column(Modifier.width(300.dp).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(14.dp)) {
                             Route(s, vm)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { ShowChoice(s, vm) }
                             Options(s, vm)
                         }
                         Games(s, vm, Modifier.weight(1f))
@@ -49,7 +50,10 @@ fun Controls(s: UiState, vm: RelayViewModel, openAccessSetting: () -> Unit) {
                     var options by remember { mutableStateOf(false) }
                     Column(Modifier.fillMaxSize().padding(12.dp), Arrangement.spacedBy(10.dp)) {
                         Route(s, vm)
-                        Choice(if (options) "Show games" else "Options", options, Modifier.fillMaxWidth()) { options = !options }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ShowChoice(s, vm, !options) { options = false }
+                            Choice("Options", options, Modifier.weight(1f)) { options = !options }
+                        }
                         if (options) Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(14.dp)) { Options(s, vm) }
                         else Games(s, vm, Modifier.weight(1f))
                     }
@@ -80,6 +84,13 @@ private fun RouteRow(label: String, selected: FrontEnd, onPick: (FrontEnd) -> Un
         Label(label, Modifier.width(42.dp), Muted)
         FrontEnd.entries.forEach { Choice(it.label, it == selected, Modifier.weight(1f), it.color) { onPick(it) } }
     }
+}
+
+/** Which games to list. [active] is false while the list is hidden. */
+@Composable
+private fun RowScope.ShowChoice(s: UiState, vm: RelayViewModel, active: Boolean = true, onPick: () -> Unit = {}) {
+    Choice("All games", active && s.showAll, Modifier.weight(1f)) { vm.setShowAll(true); onPick() }
+    Choice("To copy", active && !s.showAll, Modifier.weight(1f)) { vm.setShowAll(false); onPick() }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -121,11 +132,11 @@ private fun Games(s: UiState, vm: RelayViewModel, modifier: Modifier) {
     Column(modifier.fillMaxSize(), Arrangement.spacedBy(8.dp)) {
         val missing = listOf(s.from, s.to).firstOrNull { it !in s.roots }
         when {
-            s.scanning && s.plan.isEmpty() -> Reading(s)
+            s.scanning && s.games.isEmpty() -> Reading(s)
             missing != null -> Empty("${missing.label} wasn't found", "Choose its folder under Folders.")
             s.plan.isEmpty() -> Empty(
                 "Nothing to copy",
-                if (s.replace) "${s.to.label} already has the same art." else "${s.to.label} has no gaps ${s.from.label} can fill. To overwrite its art, choose Replace it.",
+                if (s.games.isEmpty()) "There's no art in ${s.from.label} or ${s.to.label} yet." else if (s.replace) "${s.to.label} already has the same art." else "${s.to.label} has no gaps ${s.from.label} can fill. To overwrite its art, choose Replace it.",
             )
             else -> {
                 val systems = rememberLazyListState()
@@ -139,7 +150,7 @@ private fun Games(s: UiState, vm: RelayViewModel, modifier: Modifier) {
                     LinearProgressIndicator({ s.progress }, Modifier.weight(1f), MaterialTheme.colorScheme.primary, Raised)
                 }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(s.visible, key = { it.id }) { GameRow(it, it in s.chosen, it.id == s.game?.id, s.to.color, vm) }
+                    items(s.visible, key = { it.id }) { GameRow(it, it in s.chosen, it.id == s.game?.id, s, vm) }
                 }
             }
         }
@@ -155,25 +166,26 @@ private fun Empty(title: String, body: String) {
 }
 
 @Composable
-private fun GameRow(game: GamePlan, included: Boolean, shown: Boolean, color: Color, vm: RelayViewModel) {
+private fun GameRow(game: GamePlan, included: Boolean, shown: Boolean, s: UiState, vm: RelayViewModel) {
+    val copies = game.items.isNotEmpty()
     Row(
         Modifier.fillMaxWidth().onFocusChanged { if (it.hasFocus) vm.focus(game.id) }
             // A first tap shows the game's art. The gamepad has already done that by moving here, so A ticks it.
             .press(role = Role.Checkbox) { if (shown) vm.toggleGame(game.id) else vm.focus(game.id) }
-            .background(if (shown) Raised else Panel).padding(8.dp).alpha(if (included) 1f else 0.45f),
+            .background(if (shown) Raised else Panel).padding(8.dp).alpha(if (included || !copies) 1f else 0.45f),
         Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
     ) {
-        Slot("icon", game.source.file(ArtKind.ICON), Modifier.size(48.dp))
+        Slot("icon", game.source.file(ArtKind.ICON) ?: game.existing?.file(ArtKind.ICON), Modifier.size(48.dp))
         Column(Modifier.weight(1f)) {
             Label(game.target.name, bold = true)
-            Label(describe(game), color = Muted, size = 12)
+            Label(describe(game, s), color = Muted, size = 12)
         }
-        Box(
+        if (copies) Box(
             Modifier.size(48.dp).clearAndSetSemantics { }.focusProperties { canFocus = false }
                 .clickable(enabled = LocalReachable.current) { vm.toggleGame(game.id) },
             Alignment.Center,
         ) {
-            Box(Modifier.size(24.dp).clip(Soft).background(if (included) color else Ground), Alignment.Center) {
+            Box(Modifier.size(24.dp).clip(Soft).background(if (included) s.to.color else Ground), Alignment.Center) {
                 if (included) Label("✓", color = Ground, bold = true)
             }
         }

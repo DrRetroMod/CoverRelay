@@ -141,7 +141,7 @@ class CoreTest {
         put(iisu, "gc/B/icon.png", "same")
         put(cocoon, "gc/icon/A.jpg", "scraped")
         put(cocoon, "gc/icon/B.png", "same")
-        assertTrue(plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon).isEmpty())
+        assertEquals(emptySet<String>(), plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon).targets(cocoon))
         assertEquals(setOf("gc/icon/A.png"), plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon, replace = true).targets(cocoon))
     }
 
@@ -244,5 +244,18 @@ class CoreTest {
         assertTrue(loaded.roms.lacks("gc", "Metroid"))
         file.writeText("from another version")
         assertNull(Snapshot.load(file))
+    }
+
+    @Test fun `lists every game once, including those with nothing to copy`() {
+        put(iisu, "gba/Done/icon.png")
+        put(iisu, "gba/More/icon.png")
+        put(iisu, "gba/More/Emerald/icon.png")
+        put(iisu, "sfc/Mario/icon.png")
+        put(iisu, "snes/Mario/icon.png")
+        put(iisu, "snes/Mario/title.png")
+        put(cocoon, "gba/icon/Done.png")
+        put(cocoon, "gba/icon/Extra.png")
+        val games = plan(FrontEnd.IISU, iisu, FrontEnd.COCOON, cocoon)
+        assertEquals(listOf("Done" to 0, "Emerald" to 1, "Extra" to 0, "Mario" to 2), games.map { it.target.name to it.items.size })
     }
 }
