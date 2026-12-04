@@ -1,4 +1,9 @@
-# CoverRelay
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img src="docs/logo-light.svg" width="380" alt="CoverRelay">
+  </picture>
+</h1>
 
 Copies your game artwork between **iiSU**, **Cocoon** and **ES-DE** on Android handhelds, in any direction. If you've spent hours getting the art right in one front end, you don't have to do it again in the next.
 

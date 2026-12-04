@@ -1,5 +1,6 @@
 <resources>
     <color name="ground">#12171A</color>
+    <color name="brand">#E5432D</color>
     <style name="Theme.CoverRelay" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/ground</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

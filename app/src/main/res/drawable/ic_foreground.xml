@@ -1,7 +1,9 @@
+<!-- The CoverRelay sleeve: a C with a cover sliding out. Drawn on a 72 grid, centred in the icon. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- A cover being handed from one sleeve to the next. -->
-    <path android:fillColor="#5CC8E8" android:pathData="M30,36h24a3,3 0,0 1,3 3v30a3,3 0,0 1,-3 3h-24a3,3 0,0 1,-3 -3v-30a3,3 0,0 1,3 -3z"/>
-    <path android:fillColor="#F4A259" android:pathData="M54,36h24a3,3 0,0 1,3 3v30a3,3 0,0 1,-3 3h-24a3,3 0,0 1,-3 -3v-30a3,3 0,0 1,3 -3z"/>
-    <path android:fillColor="#12171A" android:pathData="M60,45l12,9l-12,9v-6h-18v-6h18z"/>
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="34" android:translateY="34" android:scaleX="0.5556" android:scaleY="0.5556">
+        <path android:fillColor="#FFFFFF" android:pathData="M0,0H52V13H13V59H52V72H0Z" />
+        <path android:fillColor="#16191C" android:pathData="M34,19H72V53H34Z" />
+    </group>
 </vector>
