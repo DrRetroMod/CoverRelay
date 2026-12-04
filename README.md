@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-Copies your game artwork between **iiSU**, **Cocoon** and **ES-DE** on Android handhelds, in any direction. If you've spent hours getting the art right in one front end, you don't have to do it again in the next.
+Copies your game artwork between **iiSU**, **Cocoon**, **ES-DE** and **RetroHrai!** on Android handhelds, in any direction. If you've spent hours getting the art right in one front end, you don't have to do it again in the next.
 
 <p align="center">
   <img src="docs/dual-screen.webp" width="720" alt="CoverRelay on two screens. The top screen compares a game's art in iiSU and Cocoon. The bottom screen has the controls and the games, each with its images to tick.">
@@ -21,7 +21,7 @@ Copies your game artwork between **iiSU**, **Cocoon** and **ES-DE** on Android h
 - **Shows every game, or only the ones with something to copy.**
 - **Adds art to games you haven't scraped in Cocoon**, with [one extra step](#art-not-showing-in-cocoon).
 - **Leaves existing art alone** unless you choose to replace it.
-- **Keeps images as they are**, except where a PNG replaces a JPG in Cocoon. [You choose what happens there](#pngs-replacing-jpgs-in-cocoon).
+- **Keeps images as they are**, except where a PNG replaces a JPG in Cocoon or RetroHrai!. In Cocoon, [you choose what happens](#pngs-replacing-jpgs-in-cocoon).
 - **Notices changes made outside the app.** It checks your artwork each time you open it or come back to it.
 - **Can undo any copy.** Files it replaces are backed up first, in `CoverRelay/backups` on internal storage.
 - **Works with a gamepad or touch**, on one screen or two.
@@ -44,13 +44,13 @@ The middle button at the top switches system, and includes **All systems**. What
 
 ### Several heroes or screenshots
 
-iiSU can hold several heroes and screenshots for a game. A count like **1/4** marks those. Tap the image to see them all, then choose one.
+iiSU and RetroHrai! can hold several heroes and screenshots for a game. A count like **1/4** marks those. Tap the image to see them all, then choose one.
 
 <p align="center">
   <img src="docs/choose.webp" width="480" alt="Four heroes for one game, shown large, with a Don't copy button below.">
 </p>
 
-- **Copying from iiSU:** CoverRelay copies one of each, because Cocoon and ES-DE keep one per game.
+- **Copying from iiSU:** CoverRelay copies one of each. Cocoon and ES-DE only keep one per game.
 - **Copying to iiSU:** the new image goes first, and the ones already there stay.
 
 ## One screen
@@ -76,6 +76,7 @@ Needs Android 11 or later.
 1. Download the APK from [Releases](https://github.com/DrRetroMod/CoverRelay/releases) on your device and open it.
 2. Turn on **All files access** when it asks. Front ends keep their art in their own folders, and this lets CoverRelay reach them.
 3. CoverRelay finds your artwork and shows what it found. If a folder is wrong or missing, select it and choose the right one.
+4. If you use RetroHrai!, select it and choose its folder, the one you chose during its own setup. CoverRelay doesn't look for that one.
 
 ## Your first copy
 
@@ -86,6 +87,7 @@ Needs Android 11 or later.
    - **Cocoon:** Settings → Library & Data → Rescan Games. Games you haven't scraped in Cocoon [need one more step](#art-not-showing-in-cocoon).
    - **iiSU:** restart it, and run Asset Prep again if art is missing
    - **ES-DE:** restart it
+   - **RetroHrai!:** Settings → Platforms → Refresh ROMs, for each system you copied to. If art you replaced still looks the same, restart it.
 
 If it doesn't look right, choose **Undo**, or **Undo a copy** under **Options** later.
 
@@ -137,15 +139,15 @@ Every copy can be undone until its backup is deleted. Under **Options**, choose 
 
 ## Where the art goes
 
-| | iiSU | Cocoon | ES-DE |
-|---|---|---|---|
-| Icon | `icon` | `icon/` | `covers/` |
-| Logo | `title` | `logo/` | `marquees/` |
-| Hero | `hero_1` | `hero/` | `fanart/` |
-| Screenshot | `slide_1` | `screenshot_gameplay/` | `screenshots/` |
-| Title screen | – | `screenshot_title/` | `titlescreens/` |
+| | iiSU | Cocoon | ES-DE | RetroHrai! |
+|---|---|---|---|---|
+| Icon | `icon` | `icon/` | `covers/` | `covers/` |
+| Logo | `title` | `logo/` | `marquees/` | `logos/` |
+| Hero | `hero_1` | `hero/` | `fanart/` | `fanart/` |
+| Screenshot | `slide_1` | `screenshot_gameplay/` | `screenshots/` | `screenshots/` |
+| Title screen | – | `screenshot_title/` | `titlescreens/` | – |
 
-CoverRelay finds each front end's folder itself. You can change it later under **Options**.
+CoverRelay finds every folder itself except RetroHrai!'s, which you choose. You can change them later under **Options**.
 
 Front ends don't always agree on system names. Cocoon files `megadrive` under `genesis` and `sfc` under `snes`, for example, and CoverRelay translates them. The full list is in [`Systems.kt`](app/src/main/java/app/coverrelay/core/Systems.kt).
 
@@ -171,4 +173,4 @@ Copyright 2026 DrRetroMod. CoverRelay is free software under the [GNU GPL v3](LI
 
 The controller-first layout was inspired by [Mimir](https://github.com/ItsRetroPup/Mimir) by RetroPup (MIT). No Mimir code or art is used.
 
-CoverRelay isn't affiliated with iiSU, Cocoon or ES-DE. Game names and artwork in the screenshots belong to their owners.
+CoverRelay isn't affiliated with iiSU, Cocoon, ES-DE or RetroHrai!. Game names and artwork in the screenshots belong to their owners.

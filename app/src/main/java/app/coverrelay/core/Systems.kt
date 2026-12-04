@@ -29,6 +29,8 @@ object Systems {
         // Not on Cocoon's list, but the same consoles under other names.
         "sega32xjp" to "sega32x", "sega32xna" to "sega32x",
         "3ds" to "n3ds",
+        // RetroHrai!'s names.
+        "master" to "mastersystem", "vita" to "psvita", "lynx" to "atarilynx", "jaguar" to "atarijaguar", "jaguarcd" to "atarijaguarcd",
     )
     private val numbered = Regex("_\\d+$")
 

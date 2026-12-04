@@ -9,6 +9,8 @@ object Detect {
             .firstOrNull { it.isDirectory }?.let(IisuLayout::resolveRoot)
         FrontEnd.COCOON -> byContents(volumes, CocoonLayout)
         FrontEnd.ESDE -> volumes.map { File(it, "ES-DE") }.firstNotNullOfOrNull(::customEsdeMedia) ?: byContents(volumes, EsdeLayout)
+        // It asks people to choose its folder, so they choose it here too.
+        FrontEnd.RETROHRAI -> null
     }
 
     /** People name Cocoon's data folder themselves, so go by what's in it. The most recently used one wins. */

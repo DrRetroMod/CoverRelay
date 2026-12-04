@@ -12,6 +12,7 @@ class CoreTest {
     private val iisu by lazy { temp.newFolder("iisu") }
     private val cocoon by lazy { temp.newFolder("cocoon") }
     private val esde by lazy { temp.newFolder("esde") }
+    private val hrai by lazy { temp.newFolder("hrai") }
     private val backups by lazy { File(temp.root, "backups") }
 
     private fun put(root: File, path: String, text: String = path) =
@@ -165,12 +166,12 @@ class CoreTest {
         assertTrue(copier.runs().isEmpty())
     }
 
-    @Test fun `replaced art keeps its filename and type only in Cocoon`() {
+    @Test fun `replaced art keeps its filename and type only in Cocoon and RetroHrai!`() {
         val twins = Twins(File(temp.root, "converted"))
         val copier = Copier(backups, twins) { source, target, type -> target.writeText("$type of ${source.readText()}") }
-        fun roots(f: FrontEnd) = mapOf(FrontEnd.IISU to iisu, FrontEnd.COCOON to cocoon, FrontEnd.ESDE to esde).getValue(f)
+        fun roots(f: FrontEnd) = mapOf(FrontEnd.IISU to iisu, FrontEnd.COCOON to cocoon, FrontEnd.ESDE to esde, FrontEnd.RETROHRAI to hrai).getValue(f)
         fun path(f: FrontEnd, name: String, ext: String) = when (f) {
-            FrontEnd.IISU -> "gc/$name/icon.$ext"; FrontEnd.COCOON -> "gc/icon/$name.$ext"; FrontEnd.ESDE -> "gc/covers/$name.$ext"
+            FrontEnd.IISU -> "gc/$name/icon.$ext"; FrontEnd.COCOON -> "gc/icon/$name.$ext"; FrontEnd.ESDE, FrontEnd.RETROHRAI -> "gc/covers/$name.$ext"
         }
         for (from in FrontEnd.entries) for (to in FrontEnd.entries - from) for ((a, b) in listOf("png" to "jpg", "jpg" to "png", "webp" to "png", "png" to "png", "jpg" to "jpeg")) {
             listOf(from, to).forEach { f -> roots(f).listFiles()!!.forEach { it.deleteRecursively() } }
@@ -178,8 +179,9 @@ class CoreTest {
             put(roots(to), path(to, "A", b), "old")
             val replace = { Planner.plan(Layout.of(from).scan(roots(from)), Layout.of(to).scan(roots(to)), RomIndex.EMPTY).replacing(twins).flatMap { it.items } }
             assertEquals(1, copier.run(replace(), "test").copied)
-            val same = a == b || b == "jpeg" || to != FrontEnd.COCOON
-            val now = path(to, "A", if (to != FrontEnd.COCOON) a else b)
+            val keeps = to == FrontEnd.COCOON || to == FrontEnd.RETROHRAI
+            val same = a == b || b == "jpeg" || !keeps
+            val now = path(to, "A", if (keeps) b else a)
             assertEquals(mapOf(now to (if (same) "" else "$b of ") + "new art $from$to$a$b"), tree(roots(to)))
             // A converted image still counts as the same art, even after a restart.
             assertTrue(replace().isEmpty())
@@ -580,5 +582,80 @@ class CoreTest {
         // Doing it again starts from Cocoon's backup, not this one, and leaves only one of these behind.
         assertEquals(2, CocoonBackup(media).addArt(java.util.Date(5000)).games)
         assertEquals(3, File(cocoon, "backups").list()!!.size)
+    }
+
+    @Test fun `copies to RetroHrai! under its own names`() {
+        put(iisu, "atarilynx/Blue Lightning/icon.png")
+        put(iisu, "megadrive/Sega/Golden Axe/icon.png")
+        put(iisu, "megadrive/Sega/Golden Axe/title.png")
+        put(iisu, "megadrive/Sega/Golden Axe/hero_1.jpg")
+        put(iisu, "megadrive/Sega/Golden Axe/slide_1.jpg")
+        put(iisu, "sgb/Kirby/icon.png")
+        val wanted = setOf(
+            "lynx/covers/Blue Lightning_usr_cover_0.png", "genesis/covers/Golden Axe_usr_cover_0.png", "genesis/logos/Golden Axe_logo_0.png",
+            "genesis/fanart/Golden Axe_fanart_0.jpg", "genesis/screenshots/Golden Axe_ss_0.jpg", "sgb/covers/Kirby_usr_cover_0.png",
+        )
+        val plan = plan(FrontEnd.IISU, iisu, FrontEnd.RETROHRAI, hrai)
+        assertEquals(wanted, plan.targets(hrai))
+        plan.copy()
+        assertEquals(wanted, tree(hrai).keys)
+        assertTrue(plan(FrontEnd.IISU, iisu, FrontEnd.RETROHRAI, hrai).targets(hrai).isEmpty())
+    }
+
+    @Test fun `art replaced in RetroHrai! keeps its name`() {
+        put(iisu, "n3ds/Quest/icon.png", "new")
+        put(hrai, "3ds/covers/Quest.jpg", "old")
+        put(hrai, "3ds/covers/Quest_usr_cover_0.png", "older")
+        put(hrai, "3ds/fanart/Quest_fanart_0.jpg")
+        plan(FrontEnd.IISU, iisu, FrontEnd.RETROHRAI, hrai, replace = true).copy()
+        assertEquals("new", tree(hrai)["3ds/covers/Quest.jpg"])
+        assertEquals("new", tree(hrai)["3ds/covers/Quest_usr_cover_0.png"])
+        assertEquals(3, tree(hrai).size)
+    }
+
+    @Test fun `RetroHrai! art goes back to the ROM's system and subfolder`() {
+        put(hrai, "master/covers/Alex Kidd.jpg")
+        put(hrai, "genesis/covers/Golden Axe.jpg")
+        put(hrai, "genesis/fanart/Golden Axe_fanart_0.jpg")
+        put(hrai, "genesis/fanart/Golden Axe_fanart_1.jpg")
+        val roms = temp.newFolder("roms")
+        put(roms, "megadrive/Sega/Golden Axe.md")
+        val index = RomIndex.scan(listOf(roms))
+        assertEquals(
+            setOf("mastersystem/covers/Alex Kidd.jpg", "megadrive/covers/Sega/Golden Axe.jpg", "megadrive/fanart/Sega/Golden Axe.jpg"),
+            plan(FrontEnd.RETROHRAI, hrai, FrontEnd.ESDE, esde, roms = index).targets(esde),
+        )
+        assertEquals(
+            setOf("mastersystem/icon/Alex Kidd.jpg", "genesis/icon/Golden Axe.jpg", "genesis/hero/Golden Axe.jpg"),
+            plan(FrontEnd.RETROHRAI, hrai, FrontEnd.COCOON, cocoon, roms = index).targets(cocoon),
+        )
+    }
+
+    @Test fun `PC Engine and TurboGrafx-16 stay apart in RetroHrai!`() {
+        put(cocoon, "tg16/icon/Bonk.png")
+        put(cocoon, "tg16/icon/PC Genjin.png")
+        val roms = temp.newFolder("roms")
+        put(roms, "tg16/Bonk.pce")
+        put(roms, "pcengine/PC Genjin.pce")
+        assertEquals(
+            setOf("tg16/covers/Bonk_usr_cover_0.png", "pcengine/covers/PC Genjin_usr_cover_0.png"),
+            plan(FrontEnd.COCOON, cocoon, FrontEnd.RETROHRAI, hrai, roms = RomIndex.scan(listOf(roms))).targets(hrai),
+        )
+    }
+
+    @Test fun `knows RetroHrai!'s folder from the others`() {
+        val volume = temp.newFolder("volume")
+        put(volume, "RetroHrai/media/gc/covers/Quest.jpg")
+        put(volume, "ES-DE/downloaded_media/gc/covers/Quest.png")
+        File(volume, "New").mkdirs()
+        val hrai = File(volume, "RetroHrai")
+        assertEquals(Pick.Found(File(hrai, "media")), RetroHraiLayout.check(hrai))
+        assertEquals(Pick.Found(File(hrai, "media")), RetroHraiLayout.check(File(hrai, "media")))
+        assertEquals(Pick.Empty(File(volume, "New/media")), RetroHraiLayout.check(File(volume, "New")))
+        assertEquals(Pick.Belongs(FrontEnd.ESDE), RetroHraiLayout.check(File(volume, "ES-DE")))
+        put(hrai, "media/gc/logos/Quest_logo_0.png")
+        assertEquals(Pick.Belongs(FrontEnd.RETROHRAI), EsdeLayout.check(hrai))
+        assertEquals(Pick.Belongs(FrontEnd.RETROHRAI), CocoonLayout.check(File(hrai, "media")))
+        assertNull(Detect.root(FrontEnd.RETROHRAI, listOf(volume)))
     }
 }

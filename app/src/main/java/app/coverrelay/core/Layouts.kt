@@ -62,11 +62,13 @@ sealed class Layout(val frontEnd: FrontEnd) {
     abstract fun target(root: File, location: Location, kind: ArtKind, extension: String): File
 
     /** What picking [picked] by hand means. */
-    fun check(picked: File): Pick {
+    open fun check(picked: File): Pick {
         val root = resolveRoot(picked)
         val media = root ?: File(picked, "downloaded_media").takeIf { it.isDirectory } ?: picked
         val other = listOf(CocoonLayout, EsdeLayout).firstOrNull { it != this && it.owns(media) }
         return when {
+            // Before ES-DE, which has most of the same folder names.
+            this != IisuLayout && RetroHraiLayout.owns(picked) -> Pick.Belongs(FrontEnd.RETROHRAI)
             other != null && (this as? TypedLayout)?.owns(media) != true -> Pick.Belongs(other.frontEnd)
             root != null -> Pick.Found(root)
             // Cocoon and ES-DE let people name this folder, and it stays empty until there's art.
@@ -80,6 +82,7 @@ sealed class Layout(val frontEnd: FrontEnd) {
             FrontEnd.IISU -> IisuLayout
             FrontEnd.COCOON -> CocoonLayout
             FrontEnd.ESDE -> EsdeLayout
+            FrontEnd.RETROHRAI -> RetroHraiLayout
         }
     }
 }
@@ -233,4 +236,77 @@ object EsdeLayout : TypedLayout(
     override val anyType = true
     override val subfolders = true
     override fun isSystem(folder: String) = folder != "CLEANUP"
+}
+
+/**
+ * <root>/<system>/<type>/<rom>_logo_0.png, with ROM subfolders left out. Its database remembers exact filenames, and
+ * Refresh ROMs adds new files that are numbered like its own.
+ */
+object RetroHraiLayout : Layout(FrontEnd.RETROHRAI) {
+    /** The folder for each kind, and how its files end. */
+    private val folders = mapOf(
+        ArtKind.ICON to ("covers" to "cover"), ArtKind.LOGO to ("logos" to "logo"),
+        ArtKind.HERO to ("fanart" to "fanart"), ArtKind.SCREENSHOT to ("screenshots" to "ss"),
+    )
+    /** Art people add themselves has "usr" in its name. */
+    private val endings = folders.mapValues { (_, names) -> Regex("(.+?)_(usr_[a-z]+|${names.second})_(\\d+)") }
+    override val kinds = folders.keys
+
+    override fun resolveRoot(picked: File) = if (picked.name == "media") picked else File(picked, "media").takeIf { it.isDirectory }
+
+    private fun holdsArt(media: File) = media.children().any { system -> folders.values.any { File(system, it.first).isDirectory } }
+
+    /** Whether this is certainly RetroHrai!'s folder and not ES-DE's. */
+    fun owns(picked: File) = resolveRoot(picked)?.children().orEmpty().any { File(it, "logos").isDirectory }
+
+    override fun check(picked: File): Pick {
+        val root = resolveRoot(picked)
+        if (root != null && holdsArt(root)) return Pick.Found(root)
+        val media = File(picked, "downloaded_media").takeIf { it.isDirectory } ?: picked
+        val other = listOf(CocoonLayout, EsdeLayout).firstOrNull { it.owns(media) }
+        return if (other != null) Pick.Belongs(other.frontEnd) else Pick.Empty(root ?: File(picked, "media"))
+    }
+
+    /** What it calls a ROM folder's system. */
+    fun system(folder: String): String {
+        if (folder.lowercase() in setOf("pcengine", "pce")) return "pcengine"
+        return when (val id = Systems.canonical(folder)) {
+            "n3ds" -> "3ds"
+            "mastersystem" -> "master"
+            "psvita" -> "vita"
+            "atarilynx" -> "lynx"
+            "atarijaguar" -> "jaguar"
+            "atarijaguarcd" -> "jaguarcd"
+            "sg-1000" -> "sg1000"
+            "tg-cd" -> "tgcd"
+            else -> id
+        }
+    }
+
+    override fun systems(root: File) = root.children().filter { it.isDirectory }
+
+    override fun scanSystem(folder: File, quick: Boolean, progress: Progress): List<GameArt> {
+        val games = LinkedHashMap<String, MutableMap<ArtKind, List<List<File>>>>()
+        folders.forEach { (kind, names) ->
+            val images = File(folder, names.first).children().also { progress.read(it.size) }.filter { it.isArtwork(quick) }
+            images.groupBy { endings.getValue(kind).matchEntire(it.nameWithoutExtension)?.groupValues?.get(1) ?: it.nameWithoutExtension }.forEach { (game, files) ->
+                // People's own art first, then in order.
+                val sorted = files.sortedWith(compareBy({ "_usr_" !in it.name.removePrefix(game) }, { it.nameWithoutExtension.length }, { it.name }))
+                // A game shows one cover, and which is only in its database, so a new one replaces them all.
+                games.getOrPut(game) { mutableMapOf() }[kind] = if (kind == ArtKind.ICON) listOf(sorted) else sorted.groupBy { it.nameWithoutExtension }.values.toList()
+            }
+        }
+        return games.map { (name, art) ->
+            GameArt(
+                Location(folder.name, "", name), art.mapValues { it.value.first() },
+                series = art.filterValues { it.size > 1 }.mapValues { it.value.map { files -> files.first() } },
+            )
+        }
+    }
+
+    override fun target(root: File, location: Location, kind: ArtKind, extension: String): File {
+        val (folder, ending) = folders.getValue(kind)
+        // It only adds a new cover to a game it already knows if the cover is named like one of people's own.
+        return File(root, "${location.system}/$folder/${location.name}_${if (kind == ArtKind.ICON) "usr_cover" else ending}_0.$extension")
+    }
 }

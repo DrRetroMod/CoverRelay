@@ -451,6 +451,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
         FrontEnd.COCOON -> "In Cocoon, open Settings, Library & Data, then Rescan Games. Games you haven't scraped in Cocoon need one more step, under Art not showing."
         FrontEnd.IISU -> "Restart iiSU. If art is missing, run its Asset Prep again."
         FrontEnd.ESDE -> "Restart ES-DE to see the new art."
+        FrontEnd.RETROHRAI -> "In RetroHrai!, open Settings, Platforms, then choose Refresh ROMs for each system you copied to. If art you replaced still looks the same, restart RetroHrai!."
     }
 
     private fun cocoonBackup() = _state.value.roots[FrontEnd.COCOON]?.let(::CocoonBackup)

@@ -62,8 +62,9 @@ fun Controls(s: UiState, vm: RelayViewModel, openAccessSetting: () -> Unit) {
 /** Everything that isn't a game. Each part opens its own choices. */
 @Composable
 private fun TopBar(s: UiState, vm: RelayViewModel) {
+    val narrow = LocalConfiguration.current.screenWidthDp < 440
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
-        Bar(Modifier.weight(1.4f), { vm.show(Overlay.Route) }) {
+        Bar(if (narrow) Modifier else Modifier.weight(1.4f), { vm.show(Overlay.Route) }) {
             Label(s.from.label, color = s.from.color, bold = true)
             Label("→", color = Muted)
             Label(s.to.label, color = s.to.color, bold = true)
@@ -86,7 +87,18 @@ private fun Bar(modifier: Modifier, onClick: () -> Unit, content: @Composable Ro
 private fun RouteRow(label: String, selected: FrontEnd, first: FocusRequester? = null, onPick: (FrontEnd) -> Unit) {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         Label(label, Modifier.width(42.dp), Muted)
-        FrontEnd.entries.forEach { Choice(it.label, it == selected, Modifier.weight(1f).focusOn(first.takeIf { _ -> it == selected }), it.color) { onPick(it) } }
+        FrontEnds { f, modifier -> Choice(f.label, f == selected, modifier.focusOn(first.takeIf { f == selected }), f.color) { onPick(f) } }
+    }
+}
+
+/** One for each front end, in two rows where one would cut their names off. */
+@Composable
+private fun RowScope.FrontEnds(choice: @Composable (FrontEnd, Modifier) -> Unit) = BoxWithConstraints(Modifier.weight(1f)) {
+    val across = if (maxWidth < 350.dp) 2 else 4
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FrontEnd.entries.chunked(across).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { row.forEach { choice(it, Modifier.weight(1f)) } }
+        }
     }
 }
 
@@ -103,7 +115,7 @@ private fun Options(s: UiState, vm: RelayViewModel, first: FocusRequester) {
         Choice("Two", s.useSecond, Modifier.weight(1f)) { vm.setUseSecond(true) }
     }
     Option("Folders") {
-        FrontEnd.entries.forEach { f -> Choice(f.label, false, Modifier.weight(1f)) { vm.show(Overlay.Browse(f, null)) } }
+        FrontEnds { f, modifier -> Choice(f.label, false, modifier) { vm.show(Overlay.Browse(f, null)) } }
     }
     if (FrontEnd.COCOON in s.roots) Option("Cocoon") {
         Choice("Art not showing?", false, Modifier.weight(1f)) { vm.showCocoonArt() }
@@ -129,7 +141,10 @@ private fun Games(s: UiState, vm: RelayViewModel, modifier: Modifier) {
         val missing = listOf(s.from, s.to).firstOrNull { it !in s.roots }
         when {
             s.scanning && s.games.isEmpty() -> Reading(s)
-            missing != null -> Empty("${missing.label} wasn't found", "Choose its folder in Options.")
+            missing != null -> Empty(
+                if (missing == FrontEnd.RETROHRAI) "Where is the RetroHrai! folder?" else "${missing.label} wasn't found",
+                if (missing == FrontEnd.RETROHRAI) "It's the one you chose when you first opened RetroHrai! and set it up." else "You can choose its folder yourself.",
+            ) { Action("Choose folder") { vm.show(Overlay.Browse(missing, null)) } }
             s.plan.isEmpty() -> Empty(
                 "Nothing to copy",
                 if (s.games.isEmpty()) "There's no art in ${s.from.label} or ${s.to.label} yet." else "${s.to.label} has no gaps ${s.from.label} can fill. To replace its art, choose All games in Options.",
@@ -157,10 +172,11 @@ private fun Games(s: UiState, vm: RelayViewModel, modifier: Modifier) {
 }
 
 @Composable
-private fun Empty(title: String, body: String) {
+private fun Empty(title: String, body: String, action: @Composable () -> Unit = {}) {
     Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
         Label(title, size = 20, bold = true, lines = 2)
         Label(body, color = Muted, lines = 4)
+        action()
     }
 }
 
@@ -367,7 +383,7 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                     Label((if (s.chosen.size == 1) "For ${s.chosen[0].target.name}." else "For ${s.chosen.size} games in ${if (systems.size > 4) "${systems.size} systems" else systems.joinToString(", ")}.") +
                         if (replacing + kept == 0) " Nothing already in ${s.to.label} will change." else "", color = Muted, lines = 4)
                     if (kept > 0) Label("$kept will go in front of images ${s.to.label} already has, which stay.", color = Muted, lines = 3)
-                    val pngs = s.items.count { it.hidesPng }
+                    val pngs = if (s.to == FrontEnd.COCOON) s.items.count { it.hidesPng } else 0
                     if (pngs > 0) {
                         Label("${if (pngs == 1) "1 PNG replaces a JPG" else "$pngs PNGs replace JPGs"} in Cocoon, which looks for the .jpg name.", lines = 3)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -450,8 +466,8 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                 }
                 is Overlay.Browse -> {
                     val folders = remember(overlay.dir) { vm.folders(overlay.dir) }
-                    Label("Choose ${overlay.frontEnd.label}'s folder", size = 20, bold = true)
-                    Label(overlay.dir?.path ?: s.roots[overlay.frontEnd]?.let { "Now using ${it.path}" } ?: "Not found yet", color = Muted, lines = 2)
+                    Label("Choose the ${overlay.frontEnd.label} folder", size = 20, bold = true)
+                    Label(overlay.dir?.path ?: s.roots[overlay.frontEnd]?.let { "Now using ${it.path}" } ?: if (overlay.frontEnd == FrontEnd.RETROHRAI) "The one you chose during its own setup" else "Not found yet", color = Muted, lines = 2)
                     LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(folders, key = { it.path }) { f ->
                             Row(Modifier.fillMaxWidth().press { vm.show(overlay.copy(dir = f)) }.background(Raised).padding(12.dp)) {
@@ -460,7 +476,7 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (overlay.dir == null && overlay.frontEnd in s.picked) Action("Find it for me") { vm.useRoot(overlay.frontEnd, null) }
+                        if (overlay.dir == null && overlay.frontEnd in s.picked && overlay.frontEnd != FrontEnd.RETROHRAI) Action("Find it for me") { vm.useRoot(overlay.frontEnd, null) }
                         overlay.dir?.let { Action("Use this folder") { vm.pick(overlay.frontEnd, it) } }
                         Action("Back", Modifier.focusRequester(first), primary = false) { vm.back() }
                     }

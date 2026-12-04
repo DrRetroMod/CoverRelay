@@ -109,11 +109,15 @@ object Planner {
         fun List<Location>.best() = firstOrNull { it == at } ?: firstOrNull { it.system == at.system } ?: firstOrNull()
         val rom = roms.find(at.system, at.name).best()
         val existing = to.named(at.system, at.name).map { it.location }.best()
+        if (to.frontEnd == FrontEnd.RETROHRAI) {
+            return if (game.isFolder) null else Location(RetroHraiLayout.system((rom ?: existing ?: at).system), "", at.name)
+        }
         // iiSU keeps using a game's existing art folder, even after its ROM moves. ES-DE always follows the ROM.
         (if (to.frontEnd == FrontEnd.IISU) existing ?: rom else rom ?: existing)?.let { return it }
-        if (from.frontEnd != FrontEnd.COCOON) return at
-        // Cocoon says "genesis"; use whatever this device calls that folder.
-        val sameConsole = (roms.systems + to.systems).filter { Systems.canonical(it) == at.system }
-        return at.copy(system = sameConsole.firstOrNull { it == at.system } ?: sameConsole.firstOrNull() ?: at.system)
+        if (from.frontEnd != FrontEnd.COCOON && from.frontEnd != FrontEnd.RETROHRAI) return at
+        // They have their own names for systems, such as "genesis". Use whatever this device calls that folder.
+        val id = Systems.canonical(at.system)
+        val sameConsole = (roms.systems + to.systems).filter { Systems.canonical(it) == id }
+        return at.copy(system = sameConsole.firstOrNull { it == at.system } ?: sameConsole.firstOrNull() ?: id)
     }
 }

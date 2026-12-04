@@ -62,11 +62,11 @@ fun Folders(s: UiState, vm: RelayViewModel) {
                 Modifier.fillMaxWidth().press { vm.show(Overlay.Browse(f, null)) }.background(Panel).padding(14.dp, 10.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
             ) {
-                Label(f.label, Modifier.width(64.dp), if (root == null) Muted else f.color, 15, bold = true)
+                Label(f.label, Modifier.width(84.dp), if (root == null) Muted else f.color, 15, bold = true)
                 Column(Modifier.weight(1f)) {
                     Label(
                         when {
-                            root == null -> if (f in s.looking) "Looking" else "Not found"
+                            root == null -> if (f in s.looking) "Looking" else if (f == FrontEnd.RETROHRAI) "Choose its folder if you use it" else "Not found"
                             f in s.looking -> if (count == null) "Counting games" else "%,d games so far".format(count)
                             count == null || count == 0 -> "No art yet"
                             else -> "%,d %s with art".format(count, if (count == 1) "game" else "games")

@@ -11,8 +11,8 @@ android {
         applicationId = "app.coverrelay"
         minSdk = 30
         targetSdk = 35
-        versionCode = 24
-        versionName = "0.2.0-beta"
+        versionCode = 25
+        versionName = "0.3.0-beta"
     }
     // Releases are signed again afterwards, with CoverRelay's own key.
     buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }

@@ -50,6 +50,7 @@ val FrontEnd.color: Color
         FrontEnd.IISU -> Color(0xFF5CC8E8)
         FrontEnd.COCOON -> Color(0xFFF4A259)
         FrontEnd.ESDE -> Color(0xFF9AD06B)
+        FrontEnd.RETROHRAI -> Color(0xFFC9A0F5)
     }
 
 @Composable
@@ -112,7 +113,7 @@ fun firstFocus(key: Any): FocusRequester {
 @Composable
 fun Choice(text: String, selected: Boolean, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary, onClick: () -> Unit) {
     Box(
-        modifier.heightIn(min = 40.dp).press(onClick = onClick).background(if (selected) color else Raised).padding(horizontal = 12.dp),
+        modifier.heightIn(min = 40.dp).press(onClick = onClick).background(if (selected) color else Raised).padding(horizontal = 6.dp),
         Alignment.Center,
     ) { Label(text, color = if (selected) Ground else Ink, bold = selected) }
 }
