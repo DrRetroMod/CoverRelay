@@ -97,7 +97,9 @@ class EmulatorTest {
         assertEquals(list.replace("__none__", "genesis.ra64.genesis_plus_gx"), File(new, "categories/metadata/genesis/gamelist.xml").readText())
         assertEquals(list.replace("__none__", "psx.ra64.swanstation"), File(new, "categories/metadata/psx/gamelist.xml").readText())
         val games = File(new, "categories/metadata/metadata_v1.jsonl").readLines()
-        assertEquals(other, games[1])
+        // Cocoon doesn't restore a system's emulator, so each game gets it, except one with its own.
+        assertEquals("genesis.ra64.genesis_plus_gx", JSONObject(games[1]).getJSONObject("fields").getString("playerId"))
+        assertEquals("a/b", JSONObject(games[1]).getJSONObject("fields").getString("url"))
         assertEquals("genesis.ra32.picodrive", JSONObject(games[2]).getJSONObject("fields").getString("playerId"))
         // A backup made to show new art may still be waiting to be restored.
         assertTrue(art.exists())

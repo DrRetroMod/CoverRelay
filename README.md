@@ -128,7 +128,7 @@ This copies which emulator or RetroArch core opens each system, and any game tha
 2. Tap the first button at the top, choose **From** and **To**, then **Copy emulators**. The first time you copy from iiSU, choose the folder it saves backups in.
 3. Select the ones you want and choose **Copy**.
 4. Finish in the other front end:
-   - **Cocoon:** Settings → Library & Data → Backup. Restore the newest backup, with only **Game data** chosen.
+   - **Cocoon:** Settings → Library & Data → Backup. Restore the newest backup, with only **Game data** chosen. The emulator is set on each game, because Cocoon doesn't restore one for a whole system. If you add games later, back up Cocoon and copy that system again.
    - **RetroHrai!:** Settings → Backups. Restore **CoverRelay_emulators** and choose **Overwrite**. It only holds the emulators you picked, so nothing else is overwritten.
    - **ES-DE:** open it again.
 

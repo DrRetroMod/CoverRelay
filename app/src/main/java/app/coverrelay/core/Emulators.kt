@@ -64,7 +64,8 @@ class EmulatorNames(lines: Sequence<String>, private val installed: Set<String> 
 
     /** The same emulator in another front end. [extra] holds any it's known to use that aren't on its list. */
     fun match(frontEnd: FrontEnd, system: String, emulator: Emulator, extra: List<Known> = emptyList()): Known? {
-        val wanted = emulator.packages.firstOrNull() ?: retroArch
+        // A RetroArch that isn't installed gives way to one that is.
+        val wanted = emulator.packages.firstOrNull()?.takeIf { emulator.core == null || it in installed || retroArch !in installed } ?: retroArch
         return of(frontEnd, system, extra)
             .filter { it.emulator.core == emulator.core && (emulator.core != null || it.emulator.packages.opens(wanted)) }
             // An app can be listed several times, for different kinds of game. The plain one is named after just the app.
@@ -87,11 +88,12 @@ data class Chosen(val system: String, val file: String?, val emulator: Emulator)
 
 /**
  * What's chosen in one front end. [made] is when its backup was made, and [locate] gives its own name for a game's system.
+ * Some games in a [partial] system don't use its emulator yet.
  * [unlisted] holds emulators it uses that aren't on the list, perhaps because it's been updated.
  */
 class Choices(
     val made: Date?, val systems: Set<String>, val chosen: List<Chosen>, val unlisted: List<Known> = emptyList(),
-    val locate: (system: String, file: String) -> String?,
+    val partial: Set<String> = emptySet(), val locate: (system: String, file: String) -> String?,
 )
 
 /**
@@ -103,7 +105,7 @@ data class EmulatorPlan(
 ) {
     val from get() = source.emulator
     /** An ES-DE name that covers several apps may open another one later, so it only counts if there's none better. */
-    val same get() = now != null && (now == to?.emulator || !byHand && now.packages.size < 2 && now.same(from) || guess)
+    val same get() = now != null && (now == to?.emulator || !byHand && now.packages.size < 2 && now.same(from) && (to == null || now.same(to.emulator)) || guess)
     val copyable get() = to != null && !same
 
     companion object {
@@ -112,7 +114,7 @@ data class EmulatorPlan(
             fun plan(system: String, file: String?, chosen: Chosen): EmulatorPlan {
                 val id = remembered(system, chosen.emulator)
                 val byHand = id?.let { names.options(frontEnd, system, to.unlisted).firstOrNull { it.id == id } }
-                val now = to.chosen.firstOrNull { it.system == system && it.file == file }?.emulator
+                val now = to.chosen.firstOrNull { it.system == system && it.file == file }?.emulator?.takeUnless { file == null && system in to.partial }
                 val match = byHand ?: names.match(frontEnd, system, chosen.emulator, to.unlisted)
                 // A guess never takes the place of something already chosen.
                 val guess = if (match == null && now == null) names.suggest(frontEnd, system, chosen.emulator, from.chosen.filter { it.file == null }.map { it.emulator }, to.unlisted) else null
@@ -222,7 +224,7 @@ class RetroHraiEmulators(private val backups: File, private val names: EmulatorN
             platforms.filter { it in names.systems(FrontEnd.RETROHRAI) }.toSet() + systems.map { it.system }, systems + own,
             (backup.getJSONArray("platformEmulators").objects().mapNotNull { e -> e.text("playerUniqueId")?.let { e.getString("platformKey") to it } } +
                 games.mapNotNull { g -> g.text("customPlayerUniqueId")?.let { g.getString("platformKey") to it } }).unlisted(FrontEnd.RETROHRAI, names),
-            locator(games.map { it.getString("platformKey") to it.getString("fileName") }),
+            locate = locator(games.map { it.getString("platformKey") to it.getString("fileName") }),
         )
     }
 

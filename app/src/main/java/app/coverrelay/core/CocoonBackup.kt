@@ -14,7 +14,7 @@ import java.util.Locale
  *
  * Cocoon only shows art its private database lists, so it ignores new files for games it hasn't scraped. Its Game data
  * backups hold that list, so [addArt] makes one with the missing art added, and only the games that gain art.
- * They also hold which emulator opens each system and game, which [setEmulators] changes.
+ * They also hold which emulator opens each game, which [setEmulators] changes.
  */
 class CocoonBackup(private val media: File) {
     data class Added(val games: Int, val images: Int, val folder: File?)
@@ -84,22 +84,35 @@ class CocoonBackup(private val media: File) {
         return done
     }
 
+    private class Game(line: String) {
+        val json = JSONObject(line)
+        private val identity = json.optJSONObject("identity")?.takeIf { !it.isNull("file_name") }
+        val system = identity?.getString("platform_id")
+        val file = identity?.getString("file_name")
+        val player = json.optJSONObject("fields")?.takeIf { !it.isNull("playerId") }?.getString("playerId")?.takeIf { it.chosen }
+    }
+
+    /** Cocoon doesn't restore a system's emulator, so it's set on every game instead. This is the one most of them have. */
+    private fun List<Game>.shared() = mapNotNull { it.player }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.takeIf { it.value * 2 > size }?.key
+
     /** The emulator chosen for each system, and for games that have their own. */
     fun emulators(names: EmulatorNames): Choices? {
         val made = made() ?: return null
         val backup = open()
         // It's near the top, and the rest can be long.
-        val systems = gamelists(backup.folder).associate { it.parentFile!!.name to it.useLines { lines -> lines.take(20).firstNotNullOfOrNull(player::find) }?.groupValues?.get(1) }
-        val games = backup.games.map { JSONObject(it) }.filter { it.optJSONObject("identity")?.isNull("file_name") == false }
-            .map { Triple(it.getJSONObject("identity").getString("platform_id"), it.getJSONObject("identity").getString("file_name"), it.optJSONObject("fields")) }
+        val systems = gamelists(backup.folder).associate { it.parentFile!!.name to it.useLines { lines -> lines.take(20).firstNotNullOfOrNull(player::find) }?.groupValues?.get(1)?.takeIf { id -> id.chosen } }
+        val games = backup.games.map(::Game).filter { it.file != null }
+        val shared = games.groupBy { it.system!! }.mapValues { it.value.shared() }
         fun chosen(system: String, file: String?, id: String?) =
-            id?.takeIf { it.isNotEmpty() && it != "__none__" }?.let { Chosen(system, file, names.find(FrontEnd.COCOON, system, it) ?: emulatorOf(it)) }
+            id?.let { Chosen(system, file, names.find(FrontEnd.COCOON, system, it) ?: emulatorOf(it)) }
         return Choices(
             made, systems.keys,
-            systems.mapNotNull { chosen(it.key, null, it.value) } + games.mapNotNull { (system, file, fields) -> chosen(system, file, fields?.takeIf { !it.isNull("playerId") }?.getString("playerId")) },
-            (systems.toList() + games.map { (system, _, fields) -> system to fields?.takeIf { !it.isNull("playerId") }?.getString("playerId") })
-                .mapNotNull { (system, id) -> id?.takeIf { it.isNotEmpty() && it != "__none__" }?.let { system to it } }.unlisted(FrontEnd.COCOON, names),
-            locator(games.map { it.first to it.second }),
+            systems.mapNotNull { (system, id) -> chosen(system, null, shared[system] ?: id) } +
+                games.filter { it.player != shared[it.system] }.mapNotNull { chosen(it.system!!, it.file, it.player) },
+            (systems.toList() + games.map { it.system!! to it.player }).mapNotNull { (system, id) -> id?.let { system to it } }.unlisted(FrontEnd.COCOON, names),
+            // Games added since then don't have it yet.
+            games.filter { it.player == null && shared[it.system] != null && shared[it.system] != systems[it.system] }.map { it.system!! }.toSet(),
+            locator(games.map { it.system!! to it.file!! }),
         )
     }
 
@@ -110,11 +123,12 @@ class CocoonBackup(private val media: File) {
     fun setEmulators(changes: List<EmulatorPlan>, now: Date = Date()): File {
         val backup = open(listOfNotNull(newest(), newest("emulators")).maxByOrNull { it.second.getLong("created_at") })
         val ids = changes.associate { (it.system to it.file) to it.to!!.id }
-        val games = backup.games.map { line ->
-            val game = JSONObject(line)
-            val identity = game.optJSONObject("identity")?.takeIf { !it.isNull("file_name") }
-            val id = identity?.let { ids[it.getString("platform_id") to it.getString("file_name")] }
-            if (id == null) line else game.apply { getJSONObject("fields").put("playerId", id) }.toString()
+        val all = backup.games.map { it to Game(it) }
+        val shared = all.map { it.second }.filter { it.file != null }.groupBy { it.system!! }.mapValues { it.value.shared() }
+        val games = all.map { (line, game) ->
+            val id = if (game.file == null) null else ids[game.system!! to game.file]
+                ?: ids[game.system to null]?.takeIf { game.player == null || game.player == shared[game.system] }
+            if (id == null) line else game.json.apply { getJSONObject("fields").put("playerId", id) }.toString()
         }
         return save(backup, games, "emulators", now) { draft ->
             gamelists(backup.folder).forEach { file ->
@@ -167,6 +181,7 @@ class CocoonBackup(private val media: File) {
         const val MANIFEST = "manifest.json"
         const val MARK = ".coverrelay"
         const val GAME_DATA = "metadata"
+        val String.chosen get() = isNotEmpty() && this != "__none__"
         val player = Regex("<cocoon:defaultplayerid>([^<]*)</cocoon:defaultplayerid>")
         val slots = mapOf(
             ArtKind.ICON to "boxArt", ArtKind.LOGO to "logo", ArtKind.HERO to "hero",

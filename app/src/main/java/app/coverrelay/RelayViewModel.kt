@@ -602,7 +602,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
                         FrontEnd.IISU -> error("iiSU's emulators can't be changed yet")
                         FrontEnd.COCOON -> {
                             cocoonBackup()!!.setEmulators(picks)
-                            Overlay.Message("$title ready for Cocoon", "Last step: in Cocoon, open Settings, Library & Data, Backup. Restore the newest one, with only Game data chosen.")
+                            Overlay.Message("$title ready for Cocoon", "Last step: in Cocoon, open Settings, Library & Data, Backup. Restore the newest one, with only Game data chosen. It sets the emulator on each game, so copy again if you add games later.")
                         }
                         FrontEnd.RETROHRAI -> {
                             retroHraiBackups()!!.write(picks)
