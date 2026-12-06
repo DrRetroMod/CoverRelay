@@ -14,6 +14,9 @@ Copies your game artwork between **iiSU**, **Cocoon**, **ES-DE** and **RetroHrai
 > [!WARNING]
 > **This is an early beta, and it's still being tested.** It's working on the developer's own handheld, but there could be bugs. Back up your artwork first to be safe, and start with one game.
 
+> [!NOTE]
+> **Written with AI, but with love and lots of testing.** CoverRelay's code is written with Claude, Anthropic's AI, and every feature is shaped and tried out by hand before it's released.
+
 ## What it does
 
 - **Copies icons, logos, heroes, screenshots and title screens** for games that have the same ROM filename.
@@ -181,10 +184,6 @@ Needs JDK 17 and the Android SDK.
 ```
 
 The APK is saved in `app/build/outputs/apk/debug`.
-
-## Made with AI
-
-CoverRelay is made with [Claude](https://claude.com), Anthropic's AI. Claude wrote the code and this README, and drew the logo. DrRetroMod decides what the app does and tests it on a real handheld.
 
 ## Licence
 
