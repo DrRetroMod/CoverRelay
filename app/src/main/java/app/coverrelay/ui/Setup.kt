@@ -66,7 +66,7 @@ fun Folders(s: UiState, vm: RelayViewModel) {
                 Column(Modifier.weight(1f)) {
                     Label(
                         when {
-                            root == null -> if (f in s.looking) "Looking" else if (f == FrontEnd.RETROHRAI) "Choose its folder if you use it" else "Not found"
+                            root == null -> if (f in s.looking) "Looking" else if (f == FrontEnd.RETROHRAI || f == FrontEnd.NEOSTATION) "Choose its folder if you use it" else "Not found"
                             f in s.looking -> if (count == null) "Counting games" else "%,d games so far".format(count)
                             count == null || count == 0 -> "No art yet"
                             else -> "%,d %s with art".format(count, if (count == 1) "game" else "games")

@@ -13,6 +13,7 @@ class CoreTest {
     private val cocoon by lazy { temp.newFolder("cocoon") }
     private val esde by lazy { temp.newFolder("esde") }
     private val hrai by lazy { temp.newFolder("hrai") }
+    private val neostation by lazy { temp.newFolder("neostation") }
     private val backups by lazy { File(temp.root, "backups") }
 
     private fun put(root: File, path: String, text: String = path) =
@@ -166,12 +167,12 @@ class CoreTest {
         assertTrue(copier.runs().isEmpty())
     }
 
-    @Test fun `replaced art keeps its filename and type only in Cocoon and RetroHrai!`() {
+    @Test fun `replaced art keeps its filename and type only in Cocoon, RetroHrai! and NeoStation`() {
         val twins = Twins(File(temp.root, "converted"))
         val copier = Copier(backups, twins) { source, target, type -> target.writeText("$type of ${source.readText()}") }
-        fun roots(f: FrontEnd) = mapOf(FrontEnd.IISU to iisu, FrontEnd.COCOON to cocoon, FrontEnd.ESDE to esde, FrontEnd.RETROHRAI to hrai).getValue(f)
+        fun roots(f: FrontEnd) = mapOf(FrontEnd.IISU to iisu, FrontEnd.COCOON to cocoon, FrontEnd.ESDE to esde, FrontEnd.RETROHRAI to hrai, FrontEnd.NEOSTATION to neostation).getValue(f)
         fun path(f: FrontEnd, name: String, ext: String) = when (f) {
-            FrontEnd.IISU -> "gc/$name/icon.$ext"; FrontEnd.COCOON -> "gc/icon/$name.$ext"; FrontEnd.ESDE, FrontEnd.RETROHRAI -> "gc/covers/$name.$ext"
+            FrontEnd.IISU -> "gc/$name/icon.$ext"; FrontEnd.COCOON -> "gc/icon/$name.$ext"; FrontEnd.ESDE, FrontEnd.RETROHRAI -> "gc/covers/$name.$ext"; FrontEnd.NEOSTATION -> "gc/box2d/$name.$ext"
         }
         for (from in FrontEnd.entries) for (to in FrontEnd.entries - from) for ((a, b) in listOf("png" to "jpg", "jpg" to "png", "webp" to "png", "png" to "png", "jpg" to "jpeg")) {
             listOf(from, to).forEach { f -> roots(f).listFiles()!!.forEach { it.deleteRecursively() } }
@@ -179,7 +180,7 @@ class CoreTest {
             put(roots(to), path(to, "A", b), "old")
             val replace = { Planner.plan(Layout.of(from).scan(roots(from)), Layout.of(to).scan(roots(to)), RomIndex.EMPTY).replacing(twins).flatMap { it.items } }
             assertEquals(1, copier.run(replace(), "test").copied)
-            val keeps = to == FrontEnd.COCOON || to == FrontEnd.RETROHRAI
+            val keeps = to == FrontEnd.COCOON || to == FrontEnd.RETROHRAI || to == FrontEnd.NEOSTATION
             val same = a == b || b == "jpeg" || !keeps
             val now = path(to, "A", if (keeps) b else a)
             assertEquals(mapOf(now to (if (same) "" else "$b of ") + "new art $from$to$a$b"), tree(roots(to)))

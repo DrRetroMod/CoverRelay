@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-Copies your game artwork between **iiSU**, **Cocoon**, **ES-DE** and **RetroHrai!** on Android handhelds, in any direction. If you've spent hours getting the art right in one front end, you don't have to do it again in the next. It can copy your [emulator choices](#copying-emulators) too.
+Copies your game artwork between **iiSU**, **Cocoon**, **ES-DE**, **RetroHrai!** and **NeoStation** on Android handhelds, in any direction. If you've spent hours getting the art right in one front end, you don't have to do it again in the next. It can copy your [emulator choices](#copying-emulators) too.
 
 <p align="center">
   <img src="docs/dual-screen.webp" width="720" alt="CoverRelay on two screens. The top screen compares a game's art in iiSU and Cocoon. The bottom screen has the controls and the games, each with its images to tick.">
@@ -81,6 +81,7 @@ Needs Android 11 or later.
 2. Turn on **All files access** when it asks. Front ends keep their art in their own folders, and this lets CoverRelay reach them.
 3. CoverRelay finds your artwork and shows what it found. If a folder is wrong or missing, select it and choose the right one.
 4. If you use RetroHrai!, select it and choose its folder, the one you chose during its own setup. CoverRelay doesn't look for that one.
+5. NeoStation keeps its art in a folder Android closes to other apps. CoverRelay checks it, and if it can't read it, asks you to choose the folder instead. For copying both ways, set NeoStation's art location to a normal folder (such as `Games/NeoStation`) and move your art there first.
 
 ## Your first copy
 
@@ -125,7 +126,7 @@ Copying out of Cocoon checks what each image really is, so a PNG with a `.jpg` n
 
 ### Copying emulators
 
-This copies which emulator or RetroArch core opens each system, and any game that has its own. It works from any front end to Cocoon, ES-DE or RetroHrai!. It's new, so start with one system.
+This copies which emulator or RetroArch core opens each system, and any game that has its own. It works from any front end to Cocoon, ES-DE or RetroHrai!. NeoStation isn't included yet. It's new, so start with one system.
 
 1. Back up iiSU, Cocoon (**Game data**) or RetroHrai!, whichever you're copying between. CoverRelay reads their choices from those backups. ES-DE doesn't need one, but close it first.
 2. Tap the first button at the top, choose **From** and **To**, then **Copy emulators**. The first time you copy from iiSU, choose the folder it saves backups in.
@@ -163,15 +164,15 @@ Every copy of artwork, or of emulators to ES-DE, can be undone until its backup 
 
 ## Where the art goes
 
-| | iiSU | Cocoon | ES-DE | RetroHrai! |
-|---|---|---|---|---|
-| Icon | `icon` | `icon/` | `covers/` | `covers/` |
-| Logo | `title` | `logo/` | `marquees/` | `logos/` |
-| Hero | `hero_1` | `hero/` | `fanart/` | `fanart/` |
-| Screenshot | `slide_1` | `screenshot_gameplay/` | `screenshots/` | `screenshots/` |
-| Title screen | – | `screenshot_title/` | `titlescreens/` | – |
+| | iiSU | Cocoon | ES-DE | RetroHrai! | NeoStation |
+|---|---|---|---|---|---|
+| Icon | `icon` | `icon/` | `covers/` | `covers/` | `box2d/` |
+| Logo | `title` | `logo/` | `marquees/` | `logos/` | `wheels/` |
+| Hero | `hero_1` | `hero/` | `fanart/` | `fanart/` | `fanarts/` |
+| Screenshot | `slide_1` | `screenshot_gameplay/` | `screenshots/` | `screenshots/` | `screenshots/` |
+| Title screen | – | `screenshot_title/` | `titlescreens/` | – | – |
 
-CoverRelay finds every folder itself except RetroHrai!'s, which you choose. You can change them later under **Options**.
+CoverRelay finds every folder itself except RetroHrai!'s, which you choose, and NeoStation's if its own folder can't be read. You can change them later under **Options**.
 
 Front ends don't always agree on system names. Cocoon files `megadrive` under `genesis` and `sfc` under `snes`, for example, and CoverRelay translates them. The full list is in [`Systems.kt`](app/src/main/java/app/coverrelay/core/Systems.kt).
 
@@ -193,4 +194,4 @@ Copyright 2026 DrRetroMod. CoverRelay is free software under the [GNU GPL v3](LI
 
 The controller-first layout was inspired by [Mimir](https://github.com/ItsRetroPup/Mimir) by RetroPup (MIT). No Mimir code or art is used.
 
-CoverRelay isn't affiliated with iiSU, Cocoon, ES-DE or RetroHrai!. Game names and artwork in the screenshots belong to their owners.
+CoverRelay isn't affiliated with iiSU, Cocoon, ES-DE, RetroHrai! or NeoStation. Game names and artwork in the screenshots belong to their owners.

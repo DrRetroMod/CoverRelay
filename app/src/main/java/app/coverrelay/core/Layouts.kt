@@ -65,7 +65,7 @@ sealed class Layout(val frontEnd: FrontEnd) {
     open fun check(picked: File): Pick {
         val root = resolveRoot(picked)
         val media = root ?: File(picked, "downloaded_media").takeIf { it.isDirectory } ?: picked
-        val other = listOf(CocoonLayout, EsdeLayout).firstOrNull { it != this && it.owns(media) }
+        val other = listOf(CocoonLayout, EsdeLayout, NeoStationLayout).firstOrNull { it != this && it.owns(media) }
         return when {
             // Before ES-DE, which has most of the same folder names.
             this != IisuLayout && RetroHraiLayout.owns(picked) -> Pick.Belongs(FrontEnd.RETROHRAI)
@@ -83,6 +83,7 @@ sealed class Layout(val frontEnd: FrontEnd) {
             FrontEnd.COCOON -> CocoonLayout
             FrontEnd.ESDE -> EsdeLayout
             FrontEnd.RETROHRAI -> RetroHraiLayout
+            FrontEnd.NEOSTATION -> NeoStationLayout
         }
     }
 }
@@ -181,7 +182,7 @@ sealed class TypedLayout(frontEnd: FrontEnd, private val folders: Map<ArtKind, S
     abstract val defaultFolder: String
 
     /** Whether this media folder has this front end's own type folders in it. */
-    fun owns(media: File) = media.children().any { system -> folders.values.any { File(system, it).isDirectory } }
+    open fun owns(media: File) = media.children().any { system -> folders.values.any { File(system, it).isDirectory } }
 
     override fun systems(root: File) = root.children().filter { isSystem(it.name) && it.isDirectory }
 
@@ -236,6 +237,75 @@ object EsdeLayout : TypedLayout(
     override val anyType = true
     override val subfolders = true
     override fun isSystem(folder: String) = folder != "CLEANUP"
+
+    // NeoStation also has a screenshots folder, but ES-DE has none of its box2d, wheels or fanarts.
+    override fun owns(media: File) = super.owns(media) && !NeoStationLayout.owns(media)
+}
+
+/**
+ * <root>/<system>/<type>/<rom>.png, like Cocoon and ES-DE but with NeoStation's own names. It keeps videos there too, which
+ * aren't art. Its own folder is inside Android/data, which Android closes to other apps, so people usually choose another.
+ */
+object NeoStationLayout : TypedLayout(
+    FrontEnd.NEOSTATION,
+    mapOf(ArtKind.ICON to "box2d", ArtKind.LOGO to "wheels", ArtKind.HERO to "fanarts", ArtKind.SCREENSHOT to "screenshots"),
+) {
+    override val defaultFolder = "NeoStation"
+    override val subfolders = false
+    override fun isSystem(folder: String) = true
+
+    /** Where its art is on a phone where apps can open it. */
+    const val DEFAULT = "Android/data/com.neogamelab.neostation/files/user-data/media"
+
+    /** Only NeoStation has these. ES-DE has screenshots too. */
+    private val own = listOf("box2d", "wheels", "fanarts")
+    override fun owns(media: File) = media.children().any { system -> own.any { File(system, it).isDirectory } }
+
+    /** The media folder inside what was picked: the folder itself, its data folder, or the app's folder. */
+    override fun resolveRoot(picked: File): File? =
+        listOf("", "media", "user-data/media", "files/user-data/media").map { if (it.isEmpty()) picked else File(picked, it) }.firstOrNull { it.isDirectory && owns(it) }
+
+    override fun check(picked: File): Pick {
+        resolveRoot(picked)?.let { return Pick.Found(it) }
+        if (RetroHraiLayout.owns(picked)) return Pick.Belongs(FrontEnd.RETROHRAI)
+        val media = File(picked, "downloaded_media").takeIf { it.isDirectory } ?: picked
+        listOf(CocoonLayout, EsdeLayout).firstOrNull { it.owns(media) }?.let { return Pick.Belongs(it.frontEnd) }
+        // Its data folder holds media, systems and themes, so art goes in media.
+        return Pick.Empty(if (picked.name == "media") picked else File(picked, "media"))
+    }
+
+    /** What it calls a console. */
+    fun system(id: String) = when (id) {
+        "genesis" -> "md"
+        "mastersystem" -> "sms"
+        "atari2600" -> "2600"
+        "atari7800" -> "7800"
+        "colecovision" -> "cv"
+        "dreamcast" -> "dc"
+        "nds" -> "ds"
+        "gamegear" -> "gg"
+        "intellivision" -> "intv"
+        "segacd" -> "mcd"
+        "pokemini" -> "mini"
+        "saturn" -> "sat"
+        "psx" -> "ps1"
+        "virtualboy" -> "vb"
+        "psvita" -> "vita"
+        "supervision" -> "wsv"
+        "sega32x" -> "32x"
+        "n3ds" -> "3ds"
+        else -> id
+    }
+
+    /** Where it keeps art in a folder that can be read, if it's there and has any. */
+    fun find(volumes: List<File>): File? {
+        volumes.map { File(it, DEFAULT) }.firstOrNull { it.isDirectory && owns(it) }?.let { return it }
+        // Otherwise a folder people chose for it, one level in or two, as with Cocoon.
+        val folders = volumes.flatMap { it.listFiles()?.filter { f -> f.isDirectory && f.name != "Android" }.orEmpty() }
+        return (folders + folders.flatMap { it.listFiles()?.filter(File::isDirectory).orEmpty() })
+            .mapNotNull { f -> listOf(f, File(f, "media")).firstOrNull { it.isDirectory && owns(it) } }
+            .maxByOrNull { it.listFiles()?.maxOfOrNull { c -> c.lastModified() } ?: 0 }
+    }
 }
 
 /**
@@ -263,7 +333,7 @@ object RetroHraiLayout : Layout(FrontEnd.RETROHRAI) {
         val root = resolveRoot(picked)
         if (root != null && holdsArt(root)) return Pick.Found(root)
         val media = File(picked, "downloaded_media").takeIf { it.isDirectory } ?: picked
-        val other = listOf(CocoonLayout, EsdeLayout).firstOrNull { it.owns(media) }
+        val other = listOf(CocoonLayout, EsdeLayout, NeoStationLayout).firstOrNull { it.owns(media) }
         return if (other != null) Pick.Belongs(other.frontEnd) else Pick.Empty(root ?: File(picked, "media"))
     }
 

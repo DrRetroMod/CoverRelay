@@ -33,6 +33,10 @@ object Systems {
         "master" to "mastersystem", "vita" to "psvita", "lynx" to "atarilynx", "jaguar" to "atarijaguar", "jaguarcd" to "atarijaguarcd",
         "coleco" to "colecovision", "ws" to "wonderswan", "wsc" to "wonderswancolor", "gw" to "gameandwatch",
         "cpc" to "amstradcpc", "appleii" to "apple2", "flash" to "adobeflash", "cdi" to "cdimono1",
+        // NeoStation's names.
+        "2600" to "atari2600", "7800" to "atari7800", "cv" to "colecovision", "dc" to "dreamcast", "ds" to "nds", "fc" to "nes",
+        "gg" to "gamegear", "intv" to "intellivision", "mcd" to "segacd", "mini" to "pokemini", "sat" to "saturn", "ps1" to "psx",
+        "vb" to "virtualboy", "wsv" to "supervision", "32x" to "sega32x",
     )
     private val numbered = Regex("_\\d+$")
 

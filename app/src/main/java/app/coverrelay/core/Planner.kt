@@ -112,9 +112,17 @@ object Planner {
         if (to.frontEnd == FrontEnd.RETROHRAI) {
             return if (game.isFolder) null else Location(RetroHraiLayout.system((rom ?: existing ?: at).system), "", at.name)
         }
+        if (to.frontEnd == FrontEnd.NEOSTATION) {
+            if (game.isFolder) return null
+            val id = Systems.canonical((rom ?: at).system)
+            val own = NeoStationLayout.system(id)
+            // It can have two folders for one console, such as fc and nes. Use the one it has, and its usual name if it has neither.
+            val system = to.systems.firstOrNull { it == own } ?: to.systems.firstOrNull { Systems.canonical(it) == id } ?: own
+            return existing ?: Location(system, "", at.name)
+        }
         // iiSU keeps using a game's existing art folder, even after its ROM moves. ES-DE always follows the ROM.
         (if (to.frontEnd == FrontEnd.IISU) existing ?: rom else rom ?: existing)?.let { return it }
-        if (from.frontEnd != FrontEnd.COCOON && from.frontEnd != FrontEnd.RETROHRAI) return at
+        if (from.frontEnd != FrontEnd.COCOON && from.frontEnd != FrontEnd.RETROHRAI && from.frontEnd != FrontEnd.NEOSTATION) return at
         // They have their own names for systems, such as "genesis". Use whatever this device calls that folder.
         val id = Systems.canonical(at.system)
         val sameConsole = (roms.systems + to.systems).filter { Systems.canonical(it) == id }

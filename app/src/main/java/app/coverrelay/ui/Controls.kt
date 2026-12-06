@@ -96,7 +96,7 @@ private fun RouteRow(label: String, selected: FrontEnd, first: FocusRequester? =
 /** One for each front end, in two rows where one would cut their names off. */
 @Composable
 private fun RowScope.FrontEnds(choice: @Composable (FrontEnd, Modifier) -> Unit) = BoxWithConstraints(Modifier.weight(1f)) {
-    val across = if (maxWidth < 350.dp) 2 else 4
+    val across = if (maxWidth < 350.dp) 2 else if (maxWidth < 560.dp) 3 else 5
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         FrontEnd.entries.chunked(across).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { row.forEach { choice(it, Modifier.weight(1f)) } }
@@ -144,8 +144,16 @@ private fun Games(s: UiState, vm: RelayViewModel, modifier: Modifier) {
         when {
             s.scanning && s.games.isEmpty() -> Reading(s)
             missing != null -> Empty(
-                if (missing == FrontEnd.RETROHRAI) "Where is the RetroHrai! folder?" else "${missing.label} wasn't found",
-                if (missing == FrontEnd.RETROHRAI) "It's the one you chose when you first opened RetroHrai! and set it up." else "You can choose its folder yourself.",
+                when (missing) {
+                    FrontEnd.RETROHRAI -> "Where is the RetroHrai! folder?"
+                    FrontEnd.NEOSTATION -> "Where is NeoStation's art?"
+                    else -> "${missing.label} wasn't found"
+                },
+                when (missing) {
+                    FrontEnd.RETROHRAI -> "It's the one you chose when you first opened RetroHrai! and set it up."
+                    FrontEnd.NEOSTATION -> "Its own folder is closed to other apps, so choose the one you set in NeoStation for its art."
+                    else -> "You can choose its folder yourself."
+                },
             ) { Action("Choose folder") { vm.show(Overlay.Browse(missing, null)) } }
             s.plan.isEmpty() -> Empty(
                 "Nothing to copy",
@@ -344,9 +352,10 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                     RouteRow("To", s.to, onPick = vm::setTo)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Action("Done") { vm.back() }
-                        if (s.to != FrontEnd.IISU) Action("Copy emulators" + if (s.newEmulators > 0) " (${s.newEmulators} changed)" else "", primary = false) { vm.showEmulators() }
+                        if (s.to != FrontEnd.IISU && FrontEnd.NEOSTATION !in listOf(s.from, s.to)) Action("Copy emulators" + if (s.newEmulators > 0) " (${s.newEmulators} changed)" else "", primary = false) { vm.showEmulators() }
                     }
-                    if (s.to == FrontEnd.IISU) Label("Emulators can't be copied to iiSU yet, only from it.", color = Muted, lines = 2)
+                    if (FrontEnd.NEOSTATION in listOf(s.from, s.to)) Label("Emulators can't be copied from or to NeoStation yet.", color = Muted, lines = 2)
+                    else if (s.to == FrontEnd.IISU) Label("Emulators can't be copied to iiSU yet, only from it.", color = Muted, lines = 2)
                 }
                 is Overlay.Emulators -> Emulators(overlay, s, vm, first, emulators)
                 is Overlay.ChooseEmulator -> ChooseEmulator(overlay, s, vm, first)
@@ -477,7 +486,11 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                 is Overlay.Browse -> {
                     val folders = remember(overlay.dir) { vm.folders(overlay.dir) }
                     Label(if (overlay.backups) "Where does iiSU save its backups?" else "Choose the ${overlay.frontEnd.label} folder", size = 20, bold = true, lines = 2)
-                    Label(overlay.dir?.path ?: if (overlay.backups) "CoverRelay reads iiSU's emulators from its newest backup. Choose the folder you picked for backups in iiSU." else s.roots[overlay.frontEnd]?.let { "Now using ${it.path}" } ?: if (overlay.frontEnd == FrontEnd.RETROHRAI) "The one you chose during its own setup" else "Not found yet", color = Muted, lines = 3)
+                    Label(overlay.dir?.path ?: if (overlay.backups) "CoverRelay reads iiSU's emulators from its newest backup. Choose the folder you picked for backups in iiSU." else s.roots[overlay.frontEnd]?.let { "Now using ${it.path}" } ?: when (overlay.frontEnd) {
+                        FrontEnd.RETROHRAI -> "The one you chose during its own setup"
+                        FrontEnd.NEOSTATION -> "The one you set in NeoStation for its art. Its own folder is closed to other apps."
+                        else -> "Not found yet"
+                    }, color = Muted, lines = 3)
                     LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(folders, key = { it.path }) { f ->
                             Row(Modifier.fillMaxWidth().press { vm.show(overlay.copy(dir = f)) }.background(Raised).padding(12.dp)) {
@@ -493,7 +506,7 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                 }
                 is Overlay.StartHere -> {
                     Label("No ${overlay.frontEnd.label} art here yet", size = 20, bold = true, lines = 2)
-                    Label("If ${overlay.dir.name} is the folder ${overlay.frontEnd.label} uses, CoverRelay can put its art here.", color = Muted, lines = 4)
+                    Label("If ${overlay.dir.name} is the folder ${overlay.frontEnd.label} uses, CoverRelay can put its art here${if (overlay.frontEnd == FrontEnd.NEOSTATION) ", in a folder called media" else ""}.", color = Muted, lines = 4)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Action("Use it") { vm.useRoot(overlay.frontEnd, overlay.root) }
                         Action("Choose another", Modifier.focusRequester(first), primary = false) { vm.show(Overlay.Browse(overlay.frontEnd, overlay.dir)) }

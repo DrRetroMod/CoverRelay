@@ -51,6 +51,7 @@ val FrontEnd.color: Color
         FrontEnd.COCOON -> Color(0xFFF4A259)
         FrontEnd.ESDE -> Color(0xFF9AD06B)
         FrontEnd.RETROHRAI -> Color(0xFFC9A0F5)
+        FrontEnd.NEOSTATION -> Color(0xFFF2788F)
     }
 
 @Composable

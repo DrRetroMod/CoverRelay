@@ -11,6 +11,8 @@ object Detect {
         FrontEnd.ESDE -> volumes.map { File(it, "ES-DE") }.firstNotNullOfOrNull(::customEsdeMedia) ?: byContents(volumes, EsdeLayout)
         // It asks people to choose its folder, so they choose it here too.
         FrontEnd.RETROHRAI -> null
+        // Its own folder is closed to other apps on most phones, so this often finds only one people chose for it.
+        FrontEnd.NEOSTATION -> NeoStationLayout.find(volumes)
     }
 
     /** People name Cocoon's data folder themselves, so go by what's in it. The most recently used one wins. */

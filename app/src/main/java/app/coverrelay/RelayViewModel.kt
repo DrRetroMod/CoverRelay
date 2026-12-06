@@ -468,6 +468,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
         FrontEnd.COCOON -> "In Cocoon, open Settings, Library & Data, then Rescan Games. Games you haven't scraped in Cocoon need one more step, under Art not showing."
         FrontEnd.IISU -> "Restart iiSU. If art is missing, run its Asset Prep again."
         FrontEnd.ESDE -> "Restart ES-DE to see the new art."
+        FrontEnd.NEOSTATION -> "Close NeoStation and open it again to see the new art."
         FrontEnd.RETROHRAI -> "In RetroHrai!, open Settings, Platforms, then choose Refresh ROMs for each system you copied to. If art you replaced still looks the same, restart RetroHrai!."
     }
 
@@ -540,6 +541,8 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
         FrontEnd.COCOON -> cocoonBackup()?.emulators(emulatorNames)
         FrontEnd.ESDE -> esdeEmulators()?.read()
         FrontEnd.RETROHRAI -> retroHraiBackups()?.read()
+        // Its choices are probably in its database, which CoverRelay hasn't seen yet.
+        FrontEnd.NEOSTATION -> null
     }
 
     fun showEmulators() {
@@ -571,6 +574,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
         FrontEnd.IISU -> Overlay.Browse(FrontEnd.IISU, null, backups = true)
         FrontEnd.COCOON -> Overlay.Message("Cocoon needs a backup first", "CoverRelay reads Cocoon's emulators from its backups. In Cocoon, open Settings, Library & Data, Backup, and back up Game data. Then try again.")
         FrontEnd.ESDE -> Overlay.Message("ES-DE's gamelists weren't found", "Open ES-DE once, close it, then try again.")
+        FrontEnd.NEOSTATION -> Overlay.Message("NeoStation's emulators can't be copied yet", "CoverRelay only copies NeoStation's artwork for now.")
         FrontEnd.RETROHRAI -> Overlay.Message("RetroHrai! needs a backup first", "CoverRelay reads RetroHrai!'s emulators from its backups. In RetroHrai!, open Settings, Backups, and export one. Then try again.")
     }
 
@@ -600,6 +604,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching {
                     when (s.to) {
                         FrontEnd.IISU -> error("iiSU's emulators can't be changed yet")
+                        FrontEnd.NEOSTATION -> error("NeoStation's emulators can't be changed yet")
                         FrontEnd.COCOON -> {
                             cocoonBackup()!!.setEmulators(picks)
                             Overlay.Message("$title ready for Cocoon", "Last step: in Cocoon, open Settings, Library & Data, Backup. Restore the newest one, with only Game data chosen. It sets the emulator on each game, so copy again if you add games later.")

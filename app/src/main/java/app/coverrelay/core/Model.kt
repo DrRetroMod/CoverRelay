@@ -3,7 +3,7 @@ package app.coverrelay.core
 import java.io.File
 import java.io.Serializable
 
-enum class FrontEnd(val label: String) { IISU("iiSU"), COCOON("Cocoon"), ESDE("ES-DE"), RETROHRAI("RetroHrai!") }
+enum class FrontEnd(val label: String) { IISU("iiSU"), COCOON("Cocoon"), ESDE("ES-DE"), RETROHRAI("RetroHrai!"), NEOSTATION("NeoStation") }
 
 enum class ArtKind(val label: String) {
     ICON("Icon"), LOGO("Logo"), HERO("Hero"), SCREENSHOT("Screenshot"), TITLE_SCREEN("Title screen")
