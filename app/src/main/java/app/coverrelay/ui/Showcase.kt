@@ -25,7 +25,7 @@ fun Showcase(s: UiState, modifier: Modifier = Modifier) {
     val game = s.game
     if (game == null) {
         Box(modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
-            if (!s.access || !s.ready) Logo(Modifier.fillMaxWidth(0.8f).aspectRatio(5.5f))
+            if (!s.access || !s.ready) Logo(bigIcon())
             else if (s.scanning) Reading(s)
             else Label("Nothing to copy", color = Muted, size = 20)
         }

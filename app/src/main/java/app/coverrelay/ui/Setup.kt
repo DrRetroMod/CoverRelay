@@ -5,17 +5,26 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import app.coverrelay.Overlay
 import app.coverrelay.R
 import app.coverrelay.RelayViewModel
@@ -23,8 +32,30 @@ import app.coverrelay.UiState
 import app.coverrelay.core.FrontEnd
 import kotlinx.coroutines.delay
 
+/**
+ * The app icon with the name beside it. CoverRelay, SaveSwap, DropRelay and FolderTree all use these proportions, so
+ * change them together: the gap is 0.18 of the icon, and the name is 0.605 of it, in the system's bold.
+ */
 @Composable
-fun Logo(modifier: Modifier = Modifier) = Image(painterResource(R.drawable.logo), "CoverRelay", modifier)
+fun Logo(icon: Dp, modifier: Modifier = Modifier) = Row(modifier, Arrangement.spacedBy(icon * 0.18f), Alignment.CenterVertically) {
+    AppIcon(icon)
+    val size = with(LocalDensity.current) { (icon * 0.605f).toSp() }
+    Text("CoverRelay", color = Ink, fontSize = size, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em, maxLines = 1, softWrap = false)
+}
+
+/** The mark on its tile, as on the home screen. The thin edge shows the tile on a dark background. */
+@Composable
+private fun AppIcon(size: Dp) {
+    val tile = RoundedCornerShape(size * 0.219f)
+    Image(
+        painterResource(R.drawable.mark), null,
+        Modifier.size(size).background(colorResource(R.color.icon), tile).border(1.dp, Raised, tile),
+    )
+}
+
+/** The icon's size when the logo has the screen to itself: it goes by the width, so it fills a small screen as well as a big one. */
+@Composable
+fun bigIcon() = (LocalConfiguration.current.screenWidthDp.dp * 0.19f).coerceIn(60.dp, 180.dp)
 
 /** The logo, for a moment, when the app opens. Artwork is already being read behind it. */
 @Composable
@@ -32,7 +63,7 @@ fun Opening() {
     var showing by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(Unit) { delay(1500); showing = false }
     AnimatedVisibility(showing, enter = EnterTransition.None, exit = fadeOut()) {
-        Box(Modifier.fillMaxSize().background(Ground).clickable(enabled = false) {}, Alignment.Center) { Logo(Modifier.fillMaxWidth(0.8f).aspectRatio(5.5f)) }
+        Box(Modifier.fillMaxSize().background(Ground).clickable(enabled = false) {}, Alignment.Center) { Logo(bigIcon()) }
     }
 }
 
@@ -41,7 +72,7 @@ fun Opening() {
 fun Access(dual: Boolean, openSetting: () -> Unit) {
     val first = firstFocus(Unit)
     Page({ Action("Open the setting", Modifier.focusRequester(first), onClick = openSetting) }) {
-        if (!dual) Logo(Modifier.padding(bottom = 12.dp).widthIn(max = 400.dp).fillMaxWidth().aspectRatio(5.5f))
+        if (!dual) Logo(48.dp, Modifier.padding(bottom = 12.dp))
         Label("Let CoverRelay reach your artwork", size = 24, bold = true, lines = 2)
         Label("Your front ends keep artwork in their own folders. Turn on All files access, then come back here. CoverRelay only goes online to check for its own updates.", color = Muted, size = 15, lines = 6)
     }
