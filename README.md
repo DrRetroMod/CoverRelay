@@ -77,7 +77,7 @@ The bottom screen stays open if you go Home or open another app on the top one. 
 
 ### Bottom screen stays dark?
 
-**Options**, under **Screens**, lists the displays Android found and says whether the second window opened. On the AYN Thor, check Thor Wayfinder too:
+On the AYN Thor, check these in Thor Wayfinder:
 
 - **Games → CoverRelay:** set **Opens on** to **Any screen**.
 - **Performance and screen:** set the bottom screen to **Keep on**.

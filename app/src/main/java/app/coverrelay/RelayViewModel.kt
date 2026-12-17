@@ -98,8 +98,8 @@ data class UiState(
     val keepPng: Boolean = false,
     val overlay: Overlay? = null,
     val dual: Boolean = false,
-    /** What happened when the second screen was opened. */
-    val screenNote: String = "",
+    /** Whether there is a second screen, and whether to use it. */
+    val hasSecond: Boolean = false,
     val useSecond: Boolean = true,
     /** Controls on the second screen, artwork on the first. */
     val controlsOnSecond: Boolean = true,
@@ -387,8 +387,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
         setSystem(all[Math.floorMod(all.indexOf(s.system) + step, all.size)])
     }
 
-    fun setDual(dual: Boolean) = _state.update { it.copy(dual = dual) }
-    fun setScreenNote(note: String) = _state.update { it.copy(screenNote = note) }
+    fun setDual(dual: Boolean, hasSecond: Boolean) = _state.update { it.copy(dual = dual, hasSecond = hasSecond) }
     fun setUseSecond(use: Boolean) {
         prefs.edit().putBoolean("useSecond", use).apply()
         _state.update { it.copy(useSecond = use) }

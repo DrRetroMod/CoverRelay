@@ -119,14 +119,10 @@ private fun Options(s: UiState, vm: RelayViewModel, first: FocusRequester) {
         Choice("All games", s.showAll, Modifier.weight(1f).focusRequester(first)) { vm.setShowAll(true) }
         Choice("Missing art", !s.showAll, Modifier.weight(1f)) { vm.setShowAll(false) }
     }
-    Option("Screens") {
+    if (s.hasSecond) Option("Screens") {
         Choice("One", !s.useSecond, Modifier.weight(1f)) { vm.setUseSecond(false) }
         Choice("Two", s.useSecond, Modifier.weight(1f)) { vm.setUseSecond(true) }
     }
-    // So a second screen that stays dark can be explained.
-    val context = LocalContext.current
-    val screens = remember(s.screenNote) { OtherScreen.describe(context) }
-    Option("") { Label("${s.screenNote}\n$screens".trim(), Modifier.weight(1f), Muted, size = 12, lines = 10) }
     val updates by Updates.state.collectAsState()
     Option("Updates") {
         Choice("Automatic", updates.automatic, Modifier.weight(1f)) { Updates.setAutomatic(true) }

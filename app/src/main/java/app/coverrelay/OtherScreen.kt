@@ -21,16 +21,7 @@ object OtherScreen {
         else -> 0 // wireless, and the overlays used for testing
     }
 
-    private fun all(context: Context) = context.getSystemService(DisplayManager::class.java).displays.toList()
-
     /** The screen besides [here] that someone can see, or null. */
     fun other(context: Context, here: Int): Display? =
-        all(context).filter { it.displayId != here && score(it) != null }.maxByOrNull { score(it)!! }
-
-    /** Every display Android lists, for Options. */
-    fun describe(context: Context): String = all(context).joinToString("\n") { d ->
-        val type = when (type(d)) { 1 -> "built in"; 2 -> "plugged in"; 3 -> "wireless"; 4 -> "simulated"; 5 -> "virtual"; else -> "type unknown" }
-        val state = when (d.state) { Display.STATE_ON -> "on"; Display.STATE_OFF -> "off"; else -> "state ${d.state}" }
-        "Screen ${d.displayId}: ${d.name}, $type, $state"
-    }
+        context.getSystemService(DisplayManager::class.java).displays.filter { it.displayId != here && score(it) != null }.maxByOrNull { score(it)!! }
 }
