@@ -43,7 +43,7 @@ fun Access(dual: Boolean, openSetting: () -> Unit) {
     Page({ Action("Open the setting", Modifier.focusRequester(first), onClick = openSetting) }) {
         if (!dual) Logo(Modifier.padding(bottom = 12.dp).widthIn(max = 400.dp).fillMaxWidth().aspectRatio(5.5f))
         Label("Let CoverRelay reach your artwork", size = 24, bold = true, lines = 2)
-        Label("Your front ends keep artwork in their own folders. Turn on All files access, then come back here. CoverRelay has no internet access.", color = Muted, size = 15, lines = 6)
+        Label("Your front ends keep artwork in their own folders. Turn on All files access, then come back here. CoverRelay only goes online to check for its own updates.", color = Muted, size = 15, lines = 6)
     }
 }
 

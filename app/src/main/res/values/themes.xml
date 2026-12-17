@@ -1,5 +1,7 @@
 <resources>
     <color name="ground">#12171A</color>
+    <!-- Behind the launcher icon. The logo shares its colours with SaveSwap: this, white and #FF8A1F. -->
+    <color name="icon">#1B1A1F</color>
     <style name="Theme.CoverRelay" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/ground</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

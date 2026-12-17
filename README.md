@@ -29,7 +29,7 @@ Copies your game artwork between **iiSU**, **Cocoon**, **ES-DE**, **RetroHrai!**
 - **Notices changes made outside the app.** It checks your artwork each time you open it or come back to it.
 - **Can undo any copy of artwork.** Files it replaces are backed up first, in `CoverRelay/backups` on internal storage.
 - **Works with a gamepad or touch**, on one screen or two.
-- **Stays offline.** It has no internet permission.
+- **Keeps itself up to date**, and [asks before installing](#updates). That's the only thing it uses the internet for.
 
 ## Choosing what to copy
 
@@ -73,6 +73,15 @@ iiSU and RetroHrai! can hold several heroes and screenshots for a game. A count 
 
 On dual-screen handhelds like the AYN Thor, the comparison stays on the top screen and the controls sit on the bottom one. Press X to swap them. To use only one screen, go to **Options**, then **Screens**, and choose **One**.
 
+The bottom screen stays open if you go Home or open another app on the top one. Press B to leave CoverRelay and close both. If it's missing, opening CoverRelay again brings it back.
+
+### Bottom screen stays dark?
+
+**Options**, under **Screens**, lists the displays Android found and says whether the second window opened. On the AYN Thor, check Thor Wayfinder too:
+
+- **Games → CoverRelay:** set **Opens on** to **Any screen**.
+- **Performance and screen:** set the bottom screen to **Keep on**.
+
 ## Install
 
 Needs Android 11 or later.
@@ -82,6 +91,16 @@ Needs Android 11 or later.
 3. CoverRelay finds your artwork and shows what it found. If a folder is wrong or missing, select it and choose the right one.
 4. If you use RetroHrai!, select it and choose its folder, the one you chose during its own setup. CoverRelay doesn't look for that one.
 5. NeoStation keeps its art in a folder Android closes to other apps. CoverRelay checks it, and if it can't read it, asks you to choose the folder instead. For copying both ways, set NeoStation's art location to a normal folder (such as `Games/NeoStation`) and move your art there first.
+
+## Updates
+
+When you open CoverRelay, it checks GitHub for a new version, at most twice a day, and downloads it. Choose **Install and restart** when it's ready, or **Later** to leave it in **Options**. It's never installed during a copy. Nothing about you or your games is sent.
+
+- **The first time,** Android asks you to allow CoverRelay to install apps.
+- **To open again by itself,** it needs **Display over other apps**. Choose **Allow restart** to turn that on. Without it, updates still install, and you open CoverRelay yourself afterwards.
+- **To stop automatic checks,** go to **Options**, then **Updates**, and choose **Off**. You can still check by hand there.
+
+Only updates signed with the same key as your copy are installed.
 
 ## Your first copy
 

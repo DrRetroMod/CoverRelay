@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,6 +36,8 @@ sealed interface Overlay {
     data object Route : Overlay
     data object Systems : Overlay
     data object Options : Overlay
+    /** Offers an update that has been downloaded. */
+    data object Update : Overlay
     /** Asks whether to add missing art or replace it too. */
     data class Select(val kinds: Set<ArtKind>) : Overlay
     /** For a game with several images of one kind. */
@@ -95,8 +98,8 @@ data class UiState(
     val keepPng: Boolean = false,
     val overlay: Overlay? = null,
     val dual: Boolean = false,
-    /** Whether there is a second screen, and whether to use it. */
-    val hasSecond: Boolean = false,
+    /** What happened when the second screen was opened. */
+    val screenNote: String = "",
     val useSecond: Boolean = true,
     /** Controls on the second screen, artwork on the first. */
     val controlsOnSecond: Boolean = true,
@@ -219,6 +222,21 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
         ),
     )
     val state = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            // Offered once each time the app is opened, when nothing else is going on. After that it waits in Options.
+            var offered: String? = null
+            combine(_state, Updates.state) { s, u -> (u.phase as? Updates.Phase.Ready)?.version?.takeIf { s.access && s.ready && s.overlay == null } }.collect { version ->
+                if (version == null || version == offered || copy?.isActive == true) return@collect
+                offered = version
+                _state.update { if (it.overlay == null) it.copy(overlay = Overlay.Update) else it }
+            }
+        }
+    }
+
+    /** Closes the app to install the update, so never during a copy. */
+    fun installUpdate() { if (copy?.isActive != true) { show(Overlay.Update); Updates.install() } }
 
     private fun savedRoute(key: String, default: FrontEnd) =
         FrontEnd.entries.firstOrNull { it.name == prefs.getString(key, null) } ?: default
@@ -369,7 +387,8 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
         setSystem(all[Math.floorMod(all.indexOf(s.system) + step, all.size)])
     }
 
-    fun setDual(dual: Boolean, hasSecond: Boolean) = _state.update { it.copy(dual = dual, hasSecond = hasSecond) }
+    fun setDual(dual: Boolean) = _state.update { it.copy(dual = dual) }
+    fun setScreenNote(note: String) = _state.update { it.copy(screenNote = note) }
     fun setUseSecond(use: Boolean) {
         prefs.edit().putBoolean("useSecond", use).apply()
         _state.update { it.copy(useSecond = use) }
@@ -387,6 +406,7 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
     fun back(): Boolean {
         val overlay = _state.value.overlay ?: return false
         if (overlay is Overlay.Copying) return true
+        if (overlay is Overlay.Update) Updates.cancel()
         if (overlay is Overlay.Browse && overlay.dir != null) {
             show(overlay.copy(dir = if (overlay.dir in storage.volumes) null else overlay.dir.parentFile))
         } else {

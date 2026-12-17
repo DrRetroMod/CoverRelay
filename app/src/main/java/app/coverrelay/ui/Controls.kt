@@ -1,5 +1,6 @@
 package app.coverrelay.ui
 
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.focus.FocusDirection
@@ -36,6 +38,7 @@ import app.coverrelay.core.ArtKind
 import app.coverrelay.core.FrontEnd
 import app.coverrelay.core.GamePlan
 import java.io.File
+import kotlinx.coroutines.delay
 
 @Composable
 fun Controls(s: UiState, vm: RelayViewModel, openAccessSetting: () -> Unit) {
@@ -75,7 +78,11 @@ private fun TopBar(s: UiState, vm: RelayViewModel) {
             Label(s.system ?: "All systems", Modifier.weight(1f, fill = false), bold = true)
             Label("▾", color = Muted)
         }
-        Bar(Modifier, { vm.show(Overlay.Options) }) { Label("Options", bold = true) }
+        val update by Updates.state.collectAsState()
+        Bar(Modifier, { vm.show(Overlay.Options) }) {
+            Label("Options", bold = true)
+            if (update.phase is Updates.Phase.Ready) Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+        }
     }
 }
 
@@ -112,9 +119,31 @@ private fun Options(s: UiState, vm: RelayViewModel, first: FocusRequester) {
         Choice("All games", s.showAll, Modifier.weight(1f).focusRequester(first)) { vm.setShowAll(true) }
         Choice("Missing art", !s.showAll, Modifier.weight(1f)) { vm.setShowAll(false) }
     }
-    if (s.hasSecond) Option("Screens") {
+    Option("Screens") {
         Choice("One", !s.useSecond, Modifier.weight(1f)) { vm.setUseSecond(false) }
         Choice("Two", s.useSecond, Modifier.weight(1f)) { vm.setUseSecond(true) }
+    }
+    // So a second screen that stays dark can be explained.
+    val context = LocalContext.current
+    val screens = remember(s.screenNote) { OtherScreen.describe(context) }
+    Option("") { Label("${s.screenNote}\n$screens".trim(), Modifier.weight(1f), Muted, size = 12, lines = 10) }
+    val updates by Updates.state.collectAsState()
+    Option("Updates") {
+        Choice("Automatic", updates.automatic, Modifier.weight(1f)) { Updates.setAutomatic(true) }
+        Choice("Off", !updates.automatic, Modifier.weight(1f)) { Updates.setAutomatic(false) }
+    }
+    Option("") {
+        val phase = updates.phase
+        val text = when (phase) {
+            Updates.Phase.Idle -> "Check for updates"
+            Updates.Phase.Checking -> "Checking…"
+            Updates.Phase.UpToDate -> "Up to date (${Updates.version})"
+            is Updates.Phase.Downloading -> "Downloading ${phase.version}…"
+            is Updates.Phase.Ready -> "Install ${phase.version} and restart"
+            is Updates.Phase.Installing -> "Installing ${phase.version}…"
+            is Updates.Phase.Failed -> phase.reason
+        }
+        Choice(text, phase is Updates.Phase.Ready, Modifier.weight(1f)) { if (phase is Updates.Phase.Ready) vm.show(Overlay.Update) else Updates.checkNow() }
     }
     Option("Folders") {
         FrontEnds { f, modifier -> Choice(f.label, false, modifier) { vm.show(Overlay.Browse(f, null)) } }
@@ -128,6 +157,33 @@ private fun Options(s: UiState, vm: RelayViewModel, first: FocusRequester) {
     Option(if (s.backups.bytes > 0) "${size(s.backups.bytes)} used" else "") {
         Choice("Undo a copy", false, Modifier.weight(1f)) { vm.show(Overlay.History) }
         if (s.backups.bytes > 0) Choice("Delete", false, Modifier.weight(1f)) { vm.show(Overlay.DeleteBackups(0)) }
+    }
+}
+
+@Composable
+private fun Update(s: UiState, vm: RelayViewModel, first: FocusRequester) {
+    val phase = Updates.state.collectAsState().value.phase
+    val context = LocalContext.current
+    // Watched, as the setting opens on the main screen while this may be on the other.
+    var restarts by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    LaunchedEffect(Unit) { while (true) { delay(1000); restarts = Settings.canDrawOverlays(context) } }
+    val version = (phase as? Updates.Phase.Ready)?.version ?: (phase as? Updates.Phase.Installing)?.version
+    Label(
+        when (phase) {
+            is Updates.Phase.Installing -> "Installing CoverRelay $version"
+            is Updates.Phase.Failed -> phase.reason
+            else -> if (version == null) "No update waiting" else "CoverRelay $version is ready"
+        }, size = 20, bold = true, lines = 2,
+    )
+    if (version != null) Label(
+        (if (restarts) "It closes to install, then opens again by itself." else "It closes to install. Android won't let it open itself again unless you allow it to display over other apps.") +
+            if (s.items.isEmpty()) "" else " What you've selected will be cleared.", color = Muted, lines = 5,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val ready = phase is Updates.Phase.Ready
+        if (ready) Action(if (restarts) "Install and restart" else "Install", Modifier.focusRequester(first)) { vm.installUpdate() }
+        if (ready && !restarts) Action("Allow restart", primary = false) { MainActivity.now?.openRestartSetting() }
+        Action(if (ready) "Later" else if (version != null) "Cancel" else "Close", Modifier.focusOn(first.takeIf { !ready }), primary = false) { vm.back() }
     }
 }
 
@@ -385,6 +441,7 @@ private fun Overlays(overlay: Overlay, s: UiState, vm: RelayViewModel) {
                         Action("Check for changes", primary = false) { vm.refresh(); vm.back() }
                     }
                 }
+                Overlay.Update -> Update(s, vm, first)
                 is Overlay.Select -> Select(overlay, s, vm, first)
                 is Overlay.Choose -> {
                     Label(if (overlay.kind == ArtKind.HERO) "Choose a hero" else "Choose a screenshot", size = 20, bold = true)
